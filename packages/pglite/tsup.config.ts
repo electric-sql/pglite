@@ -16,23 +16,43 @@ const replaceAssertPlugin = {
   },
 }
 
-// Emscripten's NODEFS reads the fs open flags via `process.binding('constants')`,
+// Patches applied to the Emscripten generated JS (release/pglite.js, release/initdb.js) at bundle time.
+//
+// 1. Emscripten's NODEFS reads the fs open flags via `process.binding('constants')`,
 // which Node.js always denies under its permission model (`node --permission`).
 // `require('fs').constants` holds the same values, so swap it in at bundle time.
 // Wrapping it as `{ fs: ... }` keeps the `['fs']` lookup emscripten does next working.
-const replaceProcessBindingPlugin = {
-  name: 'replace-process-binding',
+//
+// 2. When built with `-pthread`, Emscripten appends a pthread worker bootstrap to the
+// module that uses a top-level await:
+//   if (isNode) isPthread = (await import('node:worker_threads')).workerData === 'em-pthread';
+//   isPthread && Module();
+// Top-level await cannot be bundled to CJS at all (nor to ESM with our es2020 target),
+// so rewrite it to the equivalent promise based form.
+const pthreadBootstrapRegex =
+  /if\s*\(isNode\)\s*isPthread\s*=\s*\(await\s*\(?import\((["'])node:worker_threads\1\)\)?\)\.workerData\s*===?\s*(["'])em-pthread\2;?\s*isPthread\s*&&\s*Module\(\);?/
+
+const patchEmscriptenOutputPlugin = {
+  name: 'patch-emscripten-output',
   setup(build: any) {
-    build.onLoad({ filter: /release[\\/]pglite\.js$/ }, async (args: any) => {
-      const contents = await fs.promises.readFile(args.path, 'utf8')
-      return {
-        contents: contents.replace(
-          /process\.binding\((["'])constants\1\)/g,
-          '{ fs: require("fs").constants }',
-        ),
-        loader: 'js',
-      }
-    })
+    build.onLoad(
+      { filter: /release[\\/](pglite|initdb)\.js$/ },
+      async (args: any) => {
+        const contents = await fs.promises.readFile(args.path, 'utf8')
+        return {
+          contents: contents
+            .replace(
+              /process\.binding\((["'])constants\1\)/g,
+              '{ fs: require("fs").constants }',
+            )
+            .replace(
+              pthreadBootstrapRegex,
+              'if(isNode)import("node:worker_threads").then((m)=>{m.workerData==="em-pthread"&&Module()});else isPthread&&Module();',
+            ),
+          loader: 'js',
+        }
+      },
+    )
   },
 }
 
@@ -69,7 +89,7 @@ export default defineConfig([
     },
     clean: true,
     external: ['../release/pglite.js', '../release/pglite.cjs'],
-    esbuildPlugins: [replaceAssertPlugin, replaceProcessBindingPlugin],
+    esbuildPlugins: [replaceAssertPlugin, patchEmscriptenOutputPlugin],
     minify: minify,
     shims: true, // Convert import.meta.url to a shim for CJS
     // tsup's ESM shim imports `node:path` and `node:url`. If tsup strips the
@@ -85,6 +105,6 @@ export default defineConfig([
     minify: minify,
     shims: true, // Convert import.meta.url to a shim for CJS
     keepNames: true,
-    esbuildPlugins: [replaceProcessBindingPlugin],
+    esbuildPlugins: [patchEmscriptenOutputPlugin],
   },
 ])
