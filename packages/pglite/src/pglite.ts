@@ -1356,11 +1356,32 @@ export class PGlite
   ): Promise<File | Blob> {
     const data = await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
+      await this.#checkpointForCopy()
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
       return this.fs!.dumpTar(dbname, compression)
     })
 
     return data
+  }
+
+  /**
+   * Write all changed data, including the position of every sequence, to the
+   * data files, so that a copy of them starts without crash recovery. Without
+   * it, a sequence resumes at the value Postgres logged ahead (up to 32 more).
+   * Must be called with the query mutex held.
+   */
+  async #checkpointForCopy() {
+    // nothing is running in the instance used by initdb, and CHECKPOINT can
+    // fail inside a transaction block, which would abort the transaction
+    if (!this.#running || this.#transactionMutex.isLocked()) return
+    try {
+      await this.execProtocol(serialize.query('CHECKPOINT'), {
+        syncToFs: false,
+        throwOnError: false,
+      })
+    } catch {
+      // a failed checkpoint must not block the copy
+    }
   }
 
   /**
@@ -1383,9 +1404,18 @@ export class PGlite
   }
 
   async clone(): Promise<PGliteInterface> {
-    return await PGlite.create({
-      pgDataProxyFs: { fs: this.Module.FS, readOnly: true, pgDataPath: PGDATA },
-      extensions: this.#extensions,
+    // hold the query mutex so that no write lands between checkpoint and copy
+    return await this.#queryMutex.runExclusive(async () => {
+      await this._checkReady()
+      await this.#checkpointForCopy()
+      return PGlite.create({
+        pgDataProxyFs: {
+          fs: this.Module.FS,
+          readOnly: true,
+          pgDataPath: PGDATA,
+        },
+        extensions: this.#extensions,
+      })
     })
   }
 

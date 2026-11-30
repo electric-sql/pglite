@@ -289,6 +289,8 @@ await pg.transaction(async (tx) => {
 
 Close the database, ensuring it is shut down cleanly.
 
+A persistent database that is not closed (a closed browser tab, a killed process) is recovered from its write-ahead log on the next start, and a `SERIAL` column can skip up to 32 values. See [IndexedDB FS](./filesystems.md#sequences-after-a-tab-closes-without-close).
+
 ### listen
 
 `.listen(channel: string, callback: (payload: string) => void): Promise<(() => Promise<void>>`
@@ -332,7 +334,7 @@ Remove an event handler for all notifications received from Postgres.
 
 `dumpDataDir(compression?: 'auto' | 'gzip' | 'none'): Promise<File | Blob>`
 
-Dump the Postgres `datadir` to a Gzipped tarball.
+Dump the Postgres `datadir` to a Gzipped tarball. A `CHECKPOINT` runs first, so the dump can be loaded without crash recovery.
 
 The compression option defaults to `auto` which uses compression where possible. You can explicit opt in or out of compression with `gzip` and `none`. When you specify that compression is required with `gzip`, if the environment doesn't support a suitable compression API it will throw an error.
 
