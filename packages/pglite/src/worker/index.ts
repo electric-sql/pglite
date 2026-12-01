@@ -153,6 +153,13 @@ export class PGliteWorker
     const tabCloseLockId = `pglite-tab-close:${this.#tabId}`
     this.#releaseTabCloseLock = await acquireLock(tabCloseLockId)
 
+    // close() may have run while we waited for the lock, in which case it
+    // had nothing to release and no channels to close
+    if (this.#closed) {
+      this.#releaseTabCloseLock?.()
+      return
+    }
+
     // Start the broadcast channel used to communicate with tabs and leader election
     const broadcastChannelId = `pglite-broadcast:${this.#workerID}`
     this.#broadcastChannel = new BroadcastChannel(broadcastChannelId)
@@ -743,7 +750,7 @@ export class LeaderChangedError extends Error {
 }
 
 async function acquireLock(lockId: string) {
-  let release
+  let release!: () => void
   await new Promise<void>((resolve) => {
     navigator.locks.request(lockId, () => {
       return new Promise<void>((releaseCallback) => {
