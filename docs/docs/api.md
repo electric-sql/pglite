@@ -408,9 +408,11 @@ await pg.describeQuery('SELECT * FROM test WHERE name = $1', ['test'])
 
 ### clone
 
-`.clone(): Promise<PGlite>`
+`.clone(doCheckpoint?: boolean): Promise<PGlite>`
 
 Clones the current instance. This is useful when a series of operations, like unit or integration test, need to be run on the same database without having to recreate the database each time, or for each test.
+
+By default a `CHECKPOINT` runs before the copy, so the clone starts without crash recovery and its sequences continue where the source stopped. Pass `false` as `doCheckpoint` to skip it. Cloning is then faster, but a `SERIAL` column of the clone can skip up to 32 values.
 
 ### copyToFS
 

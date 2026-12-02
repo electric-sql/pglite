@@ -1356,7 +1356,7 @@ export class PGlite
   ): Promise<File | Blob> {
     const data = await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
-      await this.#checkpointForCopy()
+      await this.#doCheckpoint()
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
       return this.fs!.dumpTar(dbname, compression)
     })
@@ -1365,12 +1365,14 @@ export class PGlite
   }
 
   /**
-   * Write all changed data, including the position of every sequence, to the
-   * data files, so that a copy of them starts without crash recovery. Without
-   * it, a sequence resumes at the value Postgres logged ahead (up to 32 more).
-   * Must be called with the query mutex held.
+   * Run a `CHECKPOINT`: write all changed data, including the position of every
+   * sequence, to the data files. A copy of the data files then starts without
+   * crash recovery. Without it, a sequence resumes at the value Postgres logged
+   * ahead (up to 32 more).
+   * Must be called with the query mutex held. It does nothing when the instance
+   * is not running or a transaction is open.
    */
-  async #checkpointForCopy() {
+  async #doCheckpoint() {
     // nothing is running in the instance used by initdb, and CHECKPOINT can
     // fail inside a transaction block, which would abort the transaction
     if (!this.#running || this.#transactionMutex.isLocked()) return
@@ -1403,11 +1405,18 @@ export class PGlite
     return x
   }
 
-  async clone(): Promise<PGliteInterface> {
+  /**
+   * Clone the current instance.
+   * @param doCheckpoint Run a `CHECKPOINT` before copying, so that sequences of
+   * the clone continue where the source stopped. Defaults to `true`. Pass
+   * `false` to skip it, which is faster, but a sequence of the clone may jump
+   * ahead by up to 32 values.
+   */
+  async clone(doCheckpoint = true): Promise<PGliteInterface> {
     // hold the query mutex so that no write lands between checkpoint and copy
     return await this.#queryMutex.runExclusive(async () => {
       await this._checkReady()
-      await this.#checkpointForCopy()
+      if (doCheckpoint) await this.#doCheckpoint()
       return PGlite.create({
         pgDataProxyFs: {
           fs: this.Module.FS,

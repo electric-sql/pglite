@@ -82,7 +82,7 @@ The IndexedDB filesystem works at the file level, storing whole files (Postgres 
 
 If a tab goes away before PGlite shuts down, Postgres runs crash recovery the next time the database is opened. Postgres logs the next 32 values of each sequence ahead of use, so after recovery a `SERIAL` column can skip ahead (ids 1, 34, 67). Ids stay unique, but they are not consecutive. To keep them in step, call [`pg.close()`](./api.md#close) before the page unloads, or run `CHECKPOINT` after the writes that matter. `CHECKPOINT` writes every changed file and this filesystem stores whole files, so avoid running it after every query.
 
-[`dumpDataDir()`](./api.md#dumpdatadir) and [`clone()`](./api.md#clone) run `CHECKPOINT` first, so a dump or a clone does not skip values when it is loaded.
+[`dumpDataDir()`](./api.md#dumpdatadir) and [`clone()`](./api.md#clone) run `CHECKPOINT` first, so a dump or a clone does not skip values when it is loaded. `clone()` takes a `doCheckpoint` argument to skip it.
 
 ### Platform Support
 
