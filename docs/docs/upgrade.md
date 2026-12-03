@@ -34,6 +34,12 @@ yarn add pglite-04@npm:@electric-sql/pglite@0.4.0
 bun install pglite-04@npm:@electric-sql/pglite@0.4.0
 ```
 
+```bash [vlt]
+### in a project that is using a previous minor PGLite version, also install the newer version
+### for example, if your project was using v0.3.x, also install version 0.4.x in the same project
+vlt install pglite-04@npm:@electric-sql/pglite@0.4.0
+```
+
 :::
 
 ```ts
