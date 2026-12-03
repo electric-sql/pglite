@@ -71,6 +71,25 @@ describe('serial values across dump, clone and restart', () => {
     await pg1.close()
   })
 
+  it('dumpDataDir(undefined, false) skips the checkpoint, so the sequence may jump ahead', async () => {
+    const pg1 = await PGlite.create()
+    await pg1.exec(createTable)
+    expect(await insertId(pg1)).toBe(1)
+    expect(await insertId(pg1)).toBe(2)
+
+    const pg2 = await PGlite.create({
+      loadDataDir: await pg1.dumpDataDir(undefined, false),
+    })
+    // crash recovery replays the values logged ahead of use
+    expect(await insertId(pg2)).toBeGreaterThan(3)
+
+    // the source is unaffected
+    expect(await insertId(pg1)).toBe(3)
+
+    await pg2.close()
+    await pg1.close()
+  })
+
   it('dumpDataDir() while a transaction is open does not abort it', async () => {
     const pg1 = await PGlite.create()
     await pg1.exec(createTable)

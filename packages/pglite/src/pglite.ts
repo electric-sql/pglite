@@ -1349,14 +1349,19 @@ export class PGlite
   /**
    * Dump the PGDATA dir from the filesystem to a gzipped tarball.
    * @param compression The compression options to use - 'gzip', 'auto', 'none'
+   * @param doCheckpoint Run a `CHECKPOINT` before dumping, so that sequences
+   * continue where the source stopped when the dump is loaded. Defaults to
+   * `true`. Pass `false` to skip it, which is faster, but a sequence of the
+   * loaded copy may jump ahead by up to 32 values.
    * @returns The tarball as a File object where available, and fallback to a Blob
    */
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
+    doCheckpoint = true,
   ): Promise<File | Blob> {
     const data = await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
-      await this.#doCheckpoint()
+      if (doCheckpoint) await this.#doCheckpoint()
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
       return this.fs!.dumpTar(dbname, compression)
     })

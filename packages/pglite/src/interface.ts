@@ -161,7 +161,10 @@ export type PGliteInterface<T extends Extensions = Extensions> =
       callback: (channel: string, payload: string) => void,
     ): () => void
     offNotification(callback: (channel: string, payload: string) => void): void
-    dumpDataDir(compression?: DumpTarCompressionOptions): Promise<File | Blob>
+    dumpDataDir(
+      compression?: DumpTarCompressionOptions,
+      doCheckpoint?: boolean,
+    ): Promise<File | Blob>
     refreshArrayTypes(): Promise<void>
   }
 

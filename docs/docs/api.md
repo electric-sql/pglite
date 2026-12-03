@@ -332,11 +332,13 @@ Remove an event handler for all notifications received from Postgres.
 
 ### dumpDataDir
 
-`dumpDataDir(compression?: 'auto' | 'gzip' | 'none'): Promise<File | Blob>`
+`dumpDataDir(compression?: 'auto' | 'gzip' | 'none', doCheckpoint?: boolean): Promise<File | Blob>`
 
-Dump the Postgres `datadir` to a Gzipped tarball. A `CHECKPOINT` runs first, so the dump can be loaded without crash recovery.
+Dump the Postgres `datadir` to a Gzipped tarball.
 
 The compression option defaults to `auto` which uses compression where possible. You can explicit opt in or out of compression with `gzip` and `none`. When you specify that compression is required with `gzip`, if the environment doesn't support a suitable compression API it will throw an error.
+
+By default a `CHECKPOINT` runs before the dump, so the dump can be loaded without crash recovery and its sequences continue where the source stopped. Pass `false` as `doCheckpoint` to skip it. Dumping is then faster, but a `SERIAL` column of the loaded copy can skip up to 32 values.
 
 This can then be used in combination with the [`loadDataDir`](#options) option when starting PGlite to load a dumped database from storage.
 

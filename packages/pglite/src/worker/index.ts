@@ -458,8 +458,11 @@ export class PGliteWorker
 
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
+    doCheckpoint?: boolean,
   ): Promise<File | Blob> {
-    return (await this.#rpc('dumpDataDir', compression)) as File | Blob
+    return (await this.#rpc('dumpDataDir', compression, doCheckpoint)) as
+      | File
+      | Blob
   }
 
   onLeaderChange(callback: () => void) {
@@ -687,8 +690,11 @@ function makeWorkerApi(tabId: string, db: PGlite) {
         return result
       }
     },
-    async dumpDataDir(compression?: DumpTarCompressionOptions) {
-      return await db.dumpDataDir(compression)
+    async dumpDataDir(
+      compression?: DumpTarCompressionOptions,
+      doCheckpoint?: boolean,
+    ) {
+      return await db.dumpDataDir(compression, doCheckpoint)
     },
     async syncToFs() {
       return await db.syncToFs()
