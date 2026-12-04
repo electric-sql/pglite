@@ -32,6 +32,16 @@ await testEsmCjsAndDTC(async (importType) => {
       }
     })
 
+    it('preserves leading BOMs in text results and column names', async () => {
+      const value = '\ufeffvalue'
+      const result = await db.query('SELECT $1::text AS "\ufeffcolumn"', [
+        value,
+      ])
+
+      expect(result.rows).toEqual([{ '\ufeffcolumn': value }])
+      expect(result.fields[0].name).toBe('\ufeffcolumn')
+    })
+
     it('exec', async () => {
       await db.exec(`
       CREATE TABLE IF NOT EXISTS test (

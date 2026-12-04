@@ -6,7 +6,7 @@ export class BufferReader {
 
   // TODO(bmc): support non-utf8 encoding?
   readonly #encoding: string = 'utf-8' as const
-  readonly #decoder = new TextDecoder(this.#encoding)
+  readonly #decoder = new TextDecoder(this.#encoding, { ignoreBOM: true })
   readonly #littleEndian: boolean = false as const
 
   constructor(offset: number = 0) {
