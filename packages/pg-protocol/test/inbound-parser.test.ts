@@ -262,6 +262,19 @@ function concatBuffers(views: ArrayBufferView[]): Uint8Array {
 }
 
 describe('PgPacketStream', () => {
+  it('preserves leading BOMs in text fields and column names', async () => {
+    const fields = ['\ufeffvalue', '\ufeff', '\ufeff\ufeffvalue', '', null]
+    const messages = await parseBuffers([
+      buffers.rowDescription([{ ...row1, name: '\ufeffcolumn' }]),
+      buffers.dataRow(fields),
+    ])
+
+    expect((messages[0] as RowDescriptionMessage).fields[0].name).toBe(
+      '\ufeffcolumn',
+    )
+    expect((messages[1] as DataRowMessage).fields).toEqual(fields)
+  })
+
   testForMessage(authOkBuffer, expectedAuthenticationOkayMessage)
   testForMessage(plainPasswordBuffer, expectedPlainPasswordMessage)
   testForMessage(md5PasswordBuffer, expectedMD5PasswordMessage)
