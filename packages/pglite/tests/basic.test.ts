@@ -609,6 +609,35 @@ await testEsmCjsAndDTC(async (importType) => {
       ])
     })
 
+    it('closes the transaction handle as soon as rollback starts', async () => {
+      await db.exec('CREATE TABLE rollback_boundary (id INT PRIMARY KEY)')
+
+      await db.transaction(async (tx) => {
+        await tx.query('INSERT INTO rollback_boundary VALUES (1)')
+        const rollback = tx.rollback()
+        const closed = tx.closed
+        const operations = Promise.allSettled([
+          tx.query('INSERT INTO rollback_boundary VALUES (2)'),
+          tx.exec('INSERT INTO rollback_boundary VALUES (3)'),
+          tx.sql`INSERT INTO rollback_boundary VALUES (4)`,
+          tx.rollback(),
+        ])
+
+        await rollback
+        expect(await operations).toEqual(
+          Array.from({ length: 4 }, () => ({
+            status: 'rejected',
+            reason: new Error('Transaction is closed'),
+          })),
+        )
+        expect(closed).toBe(true)
+      })
+
+      expect((await db.query('SELECT id FROM rollback_boundary')).rows).toEqual(
+        [],
+      )
+    })
+
     it('rejects sql on closed transaction handles', async () => {
       await db.exec('CREATE TABLE closed_transaction_test (id INT PRIMARY KEY)')
 

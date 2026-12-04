@@ -504,10 +504,9 @@ export abstract class BasePGlite
         },
         rollback: async () => {
           checkClosed()
-          // Rollback and set the closed flag to prevent further use of this
-          // transaction
-          await this.#runExec('ROLLBACK')
+          // Close before awaiting rollback to prevent further use of this transaction.
           closed = true
+          await this.#runExec('ROLLBACK')
         },
         listen: async (
           channel: string,
