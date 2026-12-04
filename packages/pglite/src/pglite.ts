@@ -1349,18 +1349,46 @@ export class PGlite
   /**
    * Dump the PGDATA dir from the filesystem to a gzipped tarball.
    * @param compression The compression options to use - 'gzip', 'auto', 'none'
+   * @param doCheckpoint Run a `CHECKPOINT` before dumping, so that sequences
+   * continue where the source stopped when the dump is loaded. Defaults to
+   * `true`. Pass `false` to skip it, which is faster, but a sequence of the
+   * loaded copy may jump ahead by up to 32 values.
    * @returns The tarball as a File object where available, and fallback to a Blob
    */
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
+    doCheckpoint = true,
   ): Promise<File | Blob> {
     const data = await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
+      if (doCheckpoint) await this.#doCheckpoint()
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
       return this.fs!.dumpTar(dbname, compression)
     })
 
     return data
+  }
+
+  /**
+   * Run a `CHECKPOINT`: write all changed data, including the position of every
+   * sequence, to the data files. A copy of the data files then starts without
+   * crash recovery. Without it, a sequence resumes at the value Postgres logged
+   * ahead (up to 32 more).
+   * Must be called with the query mutex held. It does nothing when the instance
+   * is not running or a transaction is open.
+   */
+  async #doCheckpoint() {
+    // nothing is running in the instance used by initdb, and CHECKPOINT can
+    // fail inside a transaction block, which would abort the transaction
+    if (!this.#running || this.#transactionMutex.isLocked()) return
+    try {
+      await this.execProtocol(serialize.query('CHECKPOINT'), {
+        syncToFs: false,
+        throwOnError: false,
+      })
+    } catch {
+      // a failed checkpoint must not block the copy
+    }
   }
 
   /**
@@ -1382,10 +1410,26 @@ export class PGlite
     return x
   }
 
-  async clone(): Promise<PGliteInterface> {
-    return await PGlite.create({
-      pgDataProxyFs: { fs: this.Module.FS, readOnly: true, pgDataPath: PGDATA },
-      extensions: this.#extensions,
+  /**
+   * Clone the current instance.
+   * @param doCheckpoint Run a `CHECKPOINT` before copying, so that sequences of
+   * the clone continue where the source stopped. Defaults to `true`. Pass
+   * `false` to skip it, which is faster, but a sequence of the clone may jump
+   * ahead by up to 32 values.
+   */
+  async clone(doCheckpoint = true): Promise<PGliteInterface> {
+    // hold the query mutex so that no write lands between checkpoint and copy
+    return await this.#queryMutex.runExclusive(async () => {
+      await this._checkReady()
+      if (doCheckpoint) await this.#doCheckpoint()
+      return PGlite.create({
+        pgDataProxyFs: {
+          fs: this.Module.FS,
+          readOnly: true,
+          pgDataPath: PGDATA,
+        },
+        extensions: this.#extensions,
+      })
     })
   }
 
