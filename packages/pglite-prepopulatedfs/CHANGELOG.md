@@ -1,5 +1,12 @@
 # @electric-sql/pglite-prepopulatedfs
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [fb28301]
+  - @electric-sql/pglite@0.6.2
+
 ## 0.6.1
 
 ### Patch Changes
