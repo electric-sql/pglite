@@ -5,41 +5,58 @@ PGlite:
 
 ## Prisma
 
-[Prisma](https://prisma.io) is a modern, type-safe ORM for TypeScript and Node.js. Prisma includes built-in support for local development using PGlite via `prisma dev`.
+[Prisma](https://www.prisma.io/orm) is a type-safe ORM for TypeScript and Node.js with a declarative schema, a generated client and migrations.
 
-### Local development with `prisma dev`
-
-Prisma offers a local dev database powered by PGlite. Just run:
+To use Prisma ORM with PGlite, add the third party [pglite-prisma-adapter](https://github.com/lucasthevenet/pglite-utils/tree/main/packages/prisma-adapter)
+driver adapter to your project. The steps below were tested with Prisma ORM 7:
 
 ```bash
+npm i @electric-sql/pglite @prisma/client@7 pglite-prisma-adapter
+npm i -D prisma@7 dotenv @electric-sql/pglite-socket
 npx prisma init
-npx prisma dev
 ```
 
-This starts a local Prisma Postgres instance backed by PGlite. Copy the connection string shown in the CLI and use it as your `DATABASE_URL`:
-
-```
-DATABASE_URL="prisma+postgres://localhost:PORT/?api_key=__API_KEY__"
-```
-
-You can then define models in your `schema.prisma` and use Prisma Client and migrations as usual:
+`prisma init` creates `prisma/schema.prisma`, a Prisma config file and a `.env` file. Add your models to `prisma/schema.prisma`:
 
 ```prisma
 model User {
-  id    Int    @id @default(autoincrement())
-  email String @unique
+  id    Int     @id @default(autoincrement())
+  email String  @unique
   name  String?
 }
 ```
 
+The Prisma CLI connects to the database over the Postgres wire protocol, so serve your data directory with [PGlite Socket](./pglite-socket.md) while you apply the schema:
+
 ```bash
-npx prisma db push
+npx pglite-server --db ./pgdata --port 5433
 ```
 
-```ts
-import { PrismaClient } from '@prisma/client'
+Set `DATABASE_URL` in `.env` to point at that server:
 
-const prisma = new PrismaClient()
+```
+DATABASE_URL="postgresql://postgres:postgres@localhost:5433/postgres"
+```
+
+Then, in a second terminal, create the tables and generate Prisma Client:
+
+```bash
+npx prisma db push
+npx prisma generate
+```
+
+To use `prisma migrate dev` instead of `prisma db push`, start `pglite-server` with `--max-connections 2`. With the default single connection the command fails with error `P1017`.
+
+Stop `pglite-server` once the schema is applied, then open the same data directory in your app and pass the PGlite instance to Prisma Client through the adapter:
+
+```ts
+import { PGlite } from '@electric-sql/pglite'
+import { PrismaPGlite } from 'pglite-prisma-adapter'
+import { PrismaClient } from './generated/prisma/client'
+
+const client = new PGlite('./pgdata')
+const adapter = new PrismaPGlite(client)
+const prisma = new PrismaClient({ adapter })
 
 await prisma.user.create({
   data: { email: 'alice@example.com' },
@@ -49,7 +66,7 @@ const users = await prisma.user.findMany()
 console.log(users)
 ```
 
-See the [Prisma local dev docs](https://www.prisma.io/docs/postgres/database/local-development) for more details.
+The Prisma CLI also includes `prisma dev`, which starts a local Postgres server built on PGlite and prints a connection string that works with `@prisma/adapter-pg`. See the [Prisma local development docs](https://www.prisma.io/docs/local-development/postgres) for more details.
 
 ## Drizzle
 
