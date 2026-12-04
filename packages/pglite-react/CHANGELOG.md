@@ -1,5 +1,12 @@
 # @electric-sql/pglite-react
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [fb28301]
+  - @electric-sql/pglite@0.6.2
+
 ## 0.5.1
 
 ### Patch Changes

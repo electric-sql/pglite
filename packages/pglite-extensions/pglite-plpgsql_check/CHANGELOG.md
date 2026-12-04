@@ -1,5 +1,12 @@
 # @electric-sql/pglite-plpgsql-check
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [fb28301]
+  - @electric-sql/pglite@0.6.2
+
 ## 0.1.1
 
 ### Patch Changes
