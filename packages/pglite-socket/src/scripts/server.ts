@@ -352,12 +352,28 @@ class SubprocessManager {
       console.log(`Setting DATABASE_URL=${databaseUrl}`)
     }
 
-    // Parse and spawn the command
-    const commandParts = command.trim().split(/\s+/)
-    this.childProcess = spawn(commandParts[0], commandParts.slice(1), {
-      env,
-      stdio: 'inherit',
-    })
+    const trimmedCommand = command.trim()
+    if (!trimmedCommand) {
+      console.error('Error running command: empty command')
+      this.onExit(1)
+      return
+    }
+
+    // Execute via the shell on Windows so .cmd/.bat shims (e.g. npm, npx) work
+    // without ENOENT/EINVAL, omitting an args array to avoid DEP0190 warnings.
+    if (process.platform === 'win32') {
+      this.childProcess = spawn(trimmedCommand, {
+        env,
+        stdio: 'inherit',
+        shell: true,
+      })
+    } else {
+      const commandParts = trimmedCommand.split(/\s+/)
+      this.childProcess = spawn(commandParts[0], commandParts.slice(1), {
+        env,
+        stdio: 'inherit',
+      })
+    }
 
     this.childProcess.on('error', (error) => {
       console.error('Error running command:', error)
