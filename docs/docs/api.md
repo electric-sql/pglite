@@ -350,14 +350,24 @@ The datadir dump may not be compatible with other Postgres versions; it is only 
 
 ### execProtocol
 
-`execProtocol(message: Uint8Array, options?: ExecProtocolOptions): Promise<Array<[BackendMessage, Uint8Array]>>`
+`execProtocol(message: Uint8Array, options?: ExecProtocolOptions): Promise<ExecProtocolResult>`
 
-Execute a Postgres wire protocol message, returning an array of tuples, one for each wire protocol result message, consisting of:
+Execute a Postgres wire protocol message. The result has two properties:
 
-1. The passed message object - see [pg-protocol](https://github.com/brianc/node-postgres/tree/master/packages/pg-protocol)
-2. The raw `Uint8Array` for that message.
+- `messages`: the parsed backend messages, as produced by [pg-protocol](https://github.com/brianc/node-postgres/tree/master/packages/pg-protocol).
+- `data`: the raw `Uint8Array` containing all backend messages.
 
-This API is safe to use alongside the other PGlite query APIs as it handles error, transactions and notifications.
+This API is safe to use alongside the other PGlite query APIs as it handles errors, transactions and notifications.
+
+Use the exported `protocol` namespace to build wire-protocol messages:
+
+```ts
+import { PGlite, protocol } from '@electric-sql/pglite'
+
+const pg = await PGlite.create()
+const message = protocol.serialize.query('SELECT 1')
+const { messages, data } = await pg.execProtocol(message)
+```
 
 ### execProtocolRaw
 
