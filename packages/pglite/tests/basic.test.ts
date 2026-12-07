@@ -1016,6 +1016,31 @@ await testEsmCjsAndDTC(async (importType) => {
       expect(result2.rows).toEqual(mybigint)
     })
 
+    it('round-trips dates before year 1 and after year 9999', async () => {
+      const bc = new Date(Date.UTC(2000, 2, 15, 12, 30))
+      bc.setUTCFullYear(-43)
+      const far = new Date(Date.UTC(10000, 0, 1, 12))
+      const max = new Date(8.64e15)
+      const res = await db.query<{
+        bc: string
+        far: Date
+        max: Date
+        bc_epoch: string
+        bc_date: string
+      }>(
+        `select $1::timestamptz::text as bc, $2::timestamptz as far,
+          $3::timestamptz as max,
+          extract(epoch from $1::timestamptz) * 1000 as bc_epoch,
+          $1::date::text as bc_date`,
+        [bc, far, max],
+      )
+      expect(res.rows[0].bc).toBe('0044-03-15 12:30:00+00 BC')
+      expect(Number(res.rows[0].bc_epoch)).toBe(bc.getTime())
+      expect(res.rows[0].bc_date).toBe('0044-03-15 BC')
+      expect(res.rows[0].far.toISOString()).toBe(far.toISOString())
+      expect(res.rows[0].max.getTime()).toBe(max.getTime())
+    })
+
     it('serialize with no concrete type', async () => {
       const theDate = '2024-01-15T12:34:56.000Z'
       const date = new Date(theDate)

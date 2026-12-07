@@ -71,6 +71,22 @@ export const BOOL = 16,
   REGNAMESPACE = 4089,
   REGROLE = 4096
 
+// `toISOString()` writes years outside 1-9999 with a sign and six digits
+// (`-000043-…`, `+010000-…`), and writes 1 BC as year `0000`. PostgreSQL
+// rejects all three, so write those years the way PostgreSQL itself prints
+// them: an unsigned year of at least four digits, followed by ` BC` for year
+// 0 and earlier (year 0 is 1 BC, -1 is 2 BC, ...).
+function serializeDate(x: Date): string {
+  const iso = x.toISOString()
+  const year = x.getUTCFullYear()
+  if (year > 0 && year < 10000) return iso
+  return (
+    String(year > 0 ? year : 1 - year).padStart(4, '0') +
+    iso.slice(-20) +
+    (year > 0 ? '' : ' BC')
+  )
+}
+
 export const types = {
   string: {
     to: TEXT,
@@ -150,9 +166,9 @@ export const types = {
       } else if (x === -Infinity) {
         return '-infinity'
       } else if (typeof x === 'number') {
-        return new Date(x).toISOString()
+        return serializeDate(new Date(x))
       } else if (x instanceof Date) {
-        return x.toISOString()
+        return serializeDate(x)
       } else {
         throw new Error('Invalid input for date type')
       }
