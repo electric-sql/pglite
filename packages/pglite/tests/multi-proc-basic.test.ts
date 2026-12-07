@@ -35,7 +35,7 @@ it('exec two dbs', async () => {
   SELECT COUNT(*) FROM test;  
 `)
 
-const result_db2 = await db2.exec(`
+  const result_db2 = await db2.exec(`
   CREATE TABLE IF NOT EXISTS test (
     id SERIAL PRIMARY KEY,
     name TEXT
@@ -55,7 +55,7 @@ it('exec two dbs', async () => {
   })
   const db1 = await postmaster.createSession()
   const db2 = await postmaster.createSession()
-  const tran_db1 = await db1.exec(`BEGIN`)
+  const _tran_db1 = await db1.exec(`BEGIN`)
   const result_db1 = await db1.exec(`
   CREATE TABLE IF NOT EXISTS test (
     id SERIAL PRIMARY KEY,
@@ -64,9 +64,9 @@ it('exec two dbs', async () => {
   INSERT INTO test (name) VALUES ('test');
   SELECT COUNT(*) FROM test;  
 `)
-const commit_db1 = await db1.exec(`COMMIT`)
-const tran_db2 = await db1.exec(`BEGIN`)
-const result_db2 = await db2.exec(`
+  const _commit_db1 = await db1.exec(`COMMIT`)
+  const _tran_db2 = await db1.exec(`BEGIN`)
+  const result_db2 = await db2.exec(`
   CREATE TABLE IF NOT EXISTS test (
     id SERIAL PRIMARY KEY,
     name TEXT
@@ -75,11 +75,10 @@ const result_db2 = await db2.exec(`
   SELECT COUNT(*) FROM test;  
 `)
 
-const commit_db2 = await db2.exec(`COMMIT`)
+  const _commit_db2 = await db2.exec(`COMMIT`)
 
   const db3 = await postmaster.createSession()
   const count_db3 = await db3.exec('SELECT COUNT(*) FROM test;')
-
 
   console.log(result_db1[0].rows[0], result_db2[0].rows[0], count_db3)
   await postmaster.close()
