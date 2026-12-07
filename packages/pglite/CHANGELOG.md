@@ -1,5 +1,15 @@
 # @electric-sql/pglite
 
+## 0.6.2
+
+### Patch Changes
+
+- 0037c61: Close transaction handles as soon as explicit rollback starts, preventing concurrent operations from running outside the rolled-back transaction.
+- 9f8a559: Fix subsequent array decoding after a custom element parser throws.
+- 3004a3b: Quote and schema-qualify user-defined column types in `live.changes`, so a mixed-case enum such as `"Status"` works
+- 96b2f1f: Preserve leading Unicode BOM characters in protocol text fields, including query results and column names, instead of stripping them during UTF-8 decoding.
+- fb28301: Run a checkpoint in `dumpDataDir()` and `clone()` so sequences do not skip values when the copy is loaded. Both accept `doCheckpoint` (default `true`) to skip it
+
 ## 0.6.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @electric-sql/pg-protocol
 
+## 0.0.6
+
+### Patch Changes
+
+- 96b2f1f: Preserve leading Unicode BOM characters in protocol text fields, including query results and column names, instead of stripping them during UTF-8 decoding.
+
 ## 0.0.5
 
 ### Patch Changes
