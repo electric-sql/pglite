@@ -45,6 +45,53 @@ interface SharedMapping {
   attached: Map<number, number>
 }
 
+/**
+ * What a Postgres process asks its operating system, see
+ * PostgresProcess.addOsFunctions(). Implemented by OS for processes living
+ * in the same thread as the OS, and by a proxy for a process running in a
+ * worker of its own (src/multiproc).
+ */
+export interface ProcessOS {
+  kill(proc: PostgresProcess, pid: number, signal: number): number
+  waitpid(
+    proc: PostgresProcess,
+    pid: number,
+    statusPtr: number,
+    options: number,
+  ): number
+  sigaction(proc: PostgresProcess, signum: number, handler: number): number
+  system(proc: PostgresProcess, command: string): number
+  popen(proc: PostgresProcess, command: string, type: string): number
+  pclose(proc: PostgresProcess, stream: number): number
+  close(proc: PostgresProcess, fd: number): number
+  shmget(
+    proc: PostgresProcess,
+    key: number,
+    size: number,
+    shmflg: number,
+  ): number
+  shmat(
+    proc: PostgresProcess,
+    shmid: number,
+    shmaddr: number,
+    shmflg: number,
+  ): number
+  shmdt(proc: PostgresProcess, shmaddr: number): number
+  shmctl(
+    proc: PostgresProcess,
+    shmid: number,
+    cmd: number,
+    statPtr: number,
+  ): number
+  mmap(
+    proc: PostgresProcess,
+    length: number,
+    fd: number,
+    offset: number,
+  ): number
+  munmap(proc: PostgresProcess, addr: number): number
+}
+
 export abstract class PostgresProcess {
   static readonly PostmasterChildType: number = -1
 
@@ -164,7 +211,7 @@ export abstract class PostgresProcess {
     paramFile: string,
   ): number
 
-  protected addOsFunctions(os: OS) {
+  protected addOsFunctions(os: ProcessOS) {
     this.#fork_fn = this.Module.addFunction(
       (child_type: number, child_kind: number, param_file: number) => {
         return this.pglite_fork(
@@ -452,14 +499,17 @@ export abstract class PostgresProcess {
 //     // }
 // }
 
-export class OS {
+export class OS implements ProcessOS {
   /*
    * Layout of the common memory
    *
    * All Postgres processes of a multi-process PGlite live in one
    * WebAssembly.Memory, so that shared memory is simply memory:
    *
-   *   0 .. SHARED_BASE                   unused (null pointers land here)
+   *   0 .. PCB_BASE                      unused (null pointers land here)
+   *   PCB_BASE .. SHARED_BASE            process control blocks: pending
+   *                                      signals and wake-up words of the
+   *                                      processes (src/multiproc/shared.ts)
    *   SHARED_BASE .. PROCESS_BASE        shared region: System V segments
    *                                      and shared file mappings
    *   PROCESS_BASE + n * PROCESS_SIZE    process n: static data, stack, heap
@@ -468,7 +518,8 @@ export class OS {
    */
   static readonly PAGE_SIZE = 65536
   static readonly MEMORY_SIZE = 2048 * 1024 * 1024
-  static readonly SHARED_BASE = OS.PAGE_SIZE
+  static readonly PCB_BASE = OS.PAGE_SIZE
+  static readonly SHARED_BASE = 2 * OS.PAGE_SIZE
   static readonly PROCESS_BASE = 256 * 1024 * 1024
   static readonly PROCESS_SIZE = 128 * 1024 * 1024
   static readonly MAX_PROCESSES = Math.floor(
@@ -487,6 +538,7 @@ export class OS {
       this.#wasmMemory = new WebAssembly.Memory({
         initial: pages,
         maximum: pages,
+        shared: true,
       })
     }
     return this.#wasmMemory
@@ -823,7 +875,7 @@ export class OS {
     const SIGCHLD = 17
     parentProc.deliverSignal(SIGCHLD)
     // options.processInfo!.parent.deliverSignal(SIGCHLD)
-    PGliteOS.unregisterProcess(childProc)
+    this.unregisterProcess(childProc)
   }
 
   waitpid(

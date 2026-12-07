@@ -428,6 +428,7 @@ export class PGlite
         ? options.initialMemory / (64 * 1024)
         : 2048,
       maximum: 32768,
+      shared: true,
     })
 
     let emscriptenOpts: Partial<PostgresMod> = {
@@ -1019,8 +1020,12 @@ export class PGlite
       this.memoryBase = PGliteOS.allocProcessMemory(this.pid)
     }
     const memoryBase = this.memoryBase
-    // the layout anchors that the glue resolves after instantiation
-    let gotMem: Record<string, WebAssembly.Global> | undefined
+    // Where the glue thinks the stack of the module is (it knows nothing
+    // about our placement), and what was in memory at the end of that stack
+    let glueStack: { low: number; high: number; saved: Uint32Array } | undefined
+    let wasmExports: any
+    // the guard an assertions build of the glue keeps at the end of the stack
+    const STACK_COOKIE = [0x02135467, 0x89bacdfe]
 
     const emscriptenOpts: Partial<PostgresMod> = {
       thisProgram: postgresExePath,
@@ -1038,7 +1043,26 @@ export class PGlite
       },
       instantiateWasm: (imports, successCallback) => {
         const moduleUrl = new URL('../release/pglite.wasm', import.meta.url)
-        gotMem = (imports as any)['GOT.mem']
+        if (memoryBase) {
+          // The module asks the glue where its heap and stack are through
+          // these three entries. The glue fills in the ones that are still
+          // unset after instantiation, so set them now: to this process'
+          // part of the common memory.
+          const env = (imports as any).env
+          const gotMem = (imports as any)['GOT.mem']
+          for (const name of ['__heap_base', '__stack_high', '__stack_low']) {
+            gotMem[name].value = env[name] + memoryBase
+          }
+          glueStack = {
+            low: env.__stack_low,
+            high: env.__stack_high,
+            saved: new Uint32Array(
+              PGliteOS.wasmMemory.buffer,
+              env.__stack_low,
+              2,
+            ).slice(),
+          }
+        }
         pglUtils
           .instantiateWasm(
             imports,
@@ -1047,6 +1071,7 @@ export class PGlite
             memoryBase,
           )
           .then(({ instance, module }) => {
+            wasmExports = instance.exports
             // @ts-ignore wrong type in Emscripten typings
             successCallback(instance, module)
           })
@@ -1072,13 +1097,23 @@ export class PGlite
           this.mod = mod
         },
         () => {
-          // By now the glue has resolved where the stack and the heap of
-          // the module are. Move them to this process' part of the memory,
-          // before any code of the module runs.
-          if (memoryBase && gotMem) {
-            for (const name of ['__heap_base', '__stack_high', '__stack_low']) {
-              gotMem[name].value += memoryBase
-            }
+          // A glue built with assertions has, just before this, set the
+          // stack limits to where it thinks the stack is and written its
+          // guard there. That place belongs to somebody else (the shared
+          // region): put back what was there and move limits and guard to
+          // our own stack.
+          if (!memoryBase || !glueStack) return
+          const buffer = PGliteOS.wasmMemory.buffer
+          const guard = new Uint32Array(buffer, glueStack.low, 2)
+          if (guard[0] === STACK_COOKIE[0] && guard[1] === STACK_COOKIE[1]) {
+            guard.set(glueStack.saved)
+            new Uint32Array(buffer, glueStack.low + memoryBase, 2).set(
+              STACK_COOKIE,
+            )
+            wasmExports.emscripten_stack_set_limits(
+              glueStack.high + memoryBase,
+              glueStack.low + memoryBase,
+            )
           }
         },
         (mod: PostgresMod) => {

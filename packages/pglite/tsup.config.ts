@@ -29,6 +29,8 @@ const entryPoints = [
   'src/pg_uuidv7/index.ts',
   'src/age/index.ts',
   'src/worker/index.ts',
+  'src/multiproc/index.ts',
+  'src/multiproc/processWorker.ts',
   'src/pg_hashids/index.ts',
   'src/pg_textsearch/index.ts',
 ]

@@ -60,6 +60,16 @@
         "default": "./dist/worker/index.cjs"
       }
     },
+    "./multiproc": {
+      "import": {
+        "types": "./dist/multiproc/index.d.ts",
+        "default": "./dist/multiproc/index.js"
+      },
+      "require": {
+        "types": "./dist/multiproc/index.d.cts",
+        "default": "./dist/multiproc/index.cjs"
+      }
+    },
     "./vector": {
       "import": {
         "types": "./dist/vector/index.d.ts",
