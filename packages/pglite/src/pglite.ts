@@ -99,6 +99,7 @@ export class PGlite
   #listenMutex = new Mutex()
   #fsSyncMutex = new Mutex()
   #fsSyncScheduled = false
+  #fsSyncScheduledPromise?: Promise<void>
 
   readonly debug: DebugLevel = 0
 
@@ -480,15 +481,34 @@ export class PGlite
         },
         (mod: PostgresMod) => {
           if (options.pgDataProxyFs) {
-            mod.FS.mkdirTree(PGDATA)
-            mod.FS.mount(
-              mod.PROXYFS,
-              {
-                root: PGDATA,
-                fs: options.pgDataProxyFs,
-              },
-              PGDATA,
-            )
+            if (options.pgDataProxyFs.readOnly) {
+              const tempDir = `/tmp/_pgDataProxyFs_${Date.now()}`
+              try {
+                mod.FS.mkdir(tempDir)
+                mod.FS.mount(
+                  mod.PROXYFS,
+                  {
+                    root: options.pgDataProxyFs.pgDataPath ?? PGDATA,
+                    fs: options.pgDataProxyFs.fs,
+                  },
+                  tempDir,
+                )
+                pglUtils.copyDir(mod.FS, tempDir, PGDATA, true)
+                mod.FS.unmount(tempDir)
+              } finally {
+                mod.FS.rmdir(tempDir)
+              }
+            } else {
+              mod.FS.mkdirTree(PGDATA)
+              mod.FS.mount(
+                mod.PROXYFS,
+                {
+                  root: options.pgDataProxyFs.pgDataPath ?? PGDATA,
+                  fs: options.pgDataProxyFs.fs,
+                },
+                PGDATA,
+              )
+            }
           }
         },
       ],
@@ -546,7 +566,7 @@ export class PGlite
     // Load the database engine
     this.mod = await PostgresModFactory(emscriptenOpts)
 
-    // set file flags
+    // set file and folder flags
     this.mod.FS.chmod('/home/postgres/.pgpass', 0o0600) // https://www.postgresql.org/docs/current/libpq-pgpass.html
     this.mod.FS.chmod(INITDB_EXE_PATH, 0o0555)
     this.mod.FS.chmod(POSTGRES_EXE_PATH, 0o0555)
@@ -558,102 +578,108 @@ export class PGlite
       await this.#fillIcuDataDir(options.icuDataDir)
     }
 
-    if (!options.noInitDb) {
-      // If the user has provided a tarball to load the database from, do that now.
-      // We do this after the initial sync so that we can throw if the database
-      // already exists.
-      if (options.loadDataDir) {
-        if (this.mod.FS.analyzePath(PGDATA + '/PG_VERSION').exists) {
-          throw new Error('Database already exists, cannot load from tarball')
-        }
-        this.#log('pglite: loading data from tarball')
-        await loadTar(this.mod.FS, options.loadDataDir, PGDATA)
+    if (options.noInitDb === true) {
+      return
+    }
+
+    // If the user has provided a tarball to load the database from, do that now.
+    // We do this after the initial sync so that we can throw if the database
+    // already exists.
+    if (options.loadDataDir) {
+      if (pglUtils.pathExists(this.mod.FS, PGDATA + '/PG_VERSION')) {
+        throw new Error('Database already exists, cannot load from tarball')
+      }
+      this.#log('pglite: loading data from tarball')
+      await loadTar(this.mod.FS, options.loadDataDir, PGDATA)
+    } else {
+      // Check if the database exists in the file system, if not we run initdb
+      if (pglUtils.pathExists(this.mod.FS, PGDATA + '/PG_VERSION')) {
+        this.#log('pglite: found DB, resuming')
       } else {
-        // Check if the database exists in the file system, if not we run initdb
-        if (this.mod.FS.analyzePath(PGDATA + '/PG_VERSION').exists) {
-          this.#log('pglite: found DB, resuming')
-        } else {
-          this.#log('pglite: no db in filesystem, running initdb')
+        this.#log('pglite: no db in filesystem, running initdb')
 
-          const pgInitDbOpts = { ...options }
-          pgInitDbOpts.noInitDb = true
-          pgInitDbOpts.dataDir = undefined
-          pgInitDbOpts.extensions = undefined
-          pgInitDbOpts.loadDataDir = undefined
-          // The initdb instance must run on its own scratch filesystem: a
-          // user-provided `fs` must not leak into it, or its second `init()`
-          // collides with resources the outer instance already holds (e.g. an
-          // OPFS VFS's sync access handles, which are exclusive per file).
-          pgInitDbOpts.fs = undefined
-          // An in-memory PGDATA can be proxied so initdb operates on it directly.
-          // Other filesystems get the result copied over once initdb is done:
-          // it is faster for them, and an interrupted initdb can't leave a
-          // partial database in persistent storage.
-          const proxyPgData = this.fs instanceof MemoryFS
-          if (proxyPgData) {
-            this.mod.FS.mkdirTree(PGDATA, 0o700)
-            pgInitDbOpts.pgDataProxyFs = this.mod.FS
+        const pgInitDbOpts = { ...options }
+        pgInitDbOpts.noInitDb = true
+        pgInitDbOpts.dataDir = undefined
+        pgInitDbOpts.extensions = undefined
+        pgInitDbOpts.loadDataDir = undefined
+        // The initdb instance must run on its own scratch filesystem: a
+        // user-provided `fs` must not leak into it, or its second `init()`
+        // collides with resources the outer instance already holds (e.g. an
+        // OPFS VFS's sync access handles, which are exclusive per file).
+        pgInitDbOpts.fs = undefined
+        // An in-memory PGDATA can be proxied so initdb operates on it directly.
+        // Other filesystems get the result copied over once initdb is done:
+        // it is faster for them, and an interrupted initdb can't leave a
+        // partial database in persistent storage.
+        const proxyPgData = this.fs instanceof MemoryFS
+        if (proxyPgData) {
+          this.mod.FS.mkdirTree(PGDATA, 0o700)
+          pgInitDbOpts.pgDataProxyFs = {
+            fs: this.mod.FS,
+            readOnly: false,
+            pgDataPath: PGDATA,
           }
-
-          const pgliteForInitDb = await PGlite.create(pgInitDbOpts)
-
-          try {
-            // Initialize the database
-            const initDbResult = await initdb({
-              pg: pgliteForInitDb,
-              debug: options.debug,
-              wasmModule: options.initdbWasmModule,
-              args: options.initDbStartParams,
-            })
-
-            if (initDbResult.exitCode !== 0) {
-              if (!initDbResult.stderr.includes('exists but is not empty')) {
-                throw new Error(
-                  'INITDB failed to initialize: ' + initDbResult.stderr,
-                )
-              }
-            }
-
-            if (!proxyPgData) {
-              const pgdatatar = await pgliteForInitDb.dumpDataDir('none')
-              await loadTar(this.mod.FS, pgdatatar, PGDATA)
-            }
-          } finally {
-            await pgliteForInitDb.close()
-          }
-          // Sync any changes back to the persisted store (if there is one)
-          // TODO: only sync here if initdb did init db.
-          await this.syncToFs()
         }
+
+        const pgliteForInitDb = await PGlite.create(pgInitDbOpts)
+
+        try {
+          // Initialize the database
+          const initDbResult = await initdb({
+            pg: pgliteForInitDb,
+            debug: options.debug,
+            wasmModule: options.initdbWasmModule,
+            args: options.initDbStartParams,
+          })
+
+          if (initDbResult.exitCode !== 0) {
+            if (!initDbResult.stderr.includes('exists but is not empty')) {
+              throw new Error(
+                'INITDB failed to initialize: ' + initDbResult.stderr,
+              )
+            }
+          }
+
+          if (!proxyPgData) {
+            const pgdatatar = await pgliteForInitDb.dumpDataDir('none')
+            await loadTar(this.mod.FS, pgdatatar, PGDATA)
+          }
+        } finally {
+          await pgliteForInitDb.close()
+        }
+        // Sync any changes back to the persisted store (if there is one)
+        // TODO: only sync here if initdb did init db.
+        await this.syncToFs()
       }
-      // Start compiling dynamic extensions present in FS.
-      await loadExtensions(this.mod, (...args) => this.#log(...args))
+    }
+    // Start compiling dynamic extensions present in FS.
+    await loadExtensions(this.mod, (...args) => this.#log(...args))
 
-      this.#handlePostgresqlConf(extSharedPreloadLibraries, options)
+    this.#handlePostgresqlConf(extSharedPreloadLibraries, options)
 
-      this.mod!._pgl_setPGliteActive(1)
-      this.#startInSingleMode({
-        pgDataFolder: PGDATA,
-        startParams: [
-          ...(options.startParams || PGlite.defaultStartParams),
-          ...(this.debug ? ['-d', this.debug.toString()] : []),
-        ],
-      })
-      this.#setPGliteActive()
+    this.mod!._pgl_setPGliteActive(1)
+    this.#startInSingleMode({
+      pgDataFolder: PGDATA,
+      startParams: [
+        ...(options.startParams || PGlite.defaultStartParams),
+        ...(this.debug ? ['-d', this.debug.toString()] : []),
+      ],
+    })
+    this.#setPGliteActive()
 
-      this.#ready = true
+    this.#ready = true
 
-      if (options.username) {
-        await this.exec(`SET ROLE ${options.username};`)
-      }
+    if (options.username) {
+      await this.exec(`SET ROLE ${options.username};`)
+    }
 
-      // Init array types
-      await this._initArrayTypes()
+    // Init array types
+    await this._initArrayTypes()
 
-      // Init extensions
-      for (const initFn of extensionInitFns) {
-        await initFn()
-      }
+    // Init extensions
+    for (const initFn of extensionInitFns) {
+      await initFn()
     }
   }
 
@@ -1192,6 +1218,11 @@ export class PGlite
    */
   async syncToFs() {
     if (this.#fsSyncScheduled) {
+      // A sync has been requested but has not started yet, so it will also
+      // persist this caller's writes. Wait for it rather than resolving early.
+      if (!this.#relaxedDurability) {
+        await this.#fsSyncScheduledPromise
+      }
       return
     }
     this.#fsSyncScheduled = true
@@ -1203,10 +1234,9 @@ export class PGlite
       })
     }
 
-    if (this.#relaxedDurability) {
-      doSync()
-    } else {
-      await doSync()
+    this.#fsSyncScheduledPromise = doSync()
+    if (!this.#relaxedDurability) {
+      await this.#fsSyncScheduledPromise
     }
   }
 
@@ -1319,18 +1349,46 @@ export class PGlite
   /**
    * Dump the PGDATA dir from the filesystem to a gzipped tarball.
    * @param compression The compression options to use - 'gzip', 'auto', 'none'
+   * @param doCheckpoint Run a `CHECKPOINT` before dumping, so that sequences
+   * continue where the source stopped when the dump is loaded. Defaults to
+   * `true`. Pass `false` to skip it, which is faster, but a sequence of the
+   * loaded copy may jump ahead by up to 32 values.
    * @returns The tarball as a File object where available, and fallback to a Blob
    */
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
+    doCheckpoint = true,
   ): Promise<File | Blob> {
     const data = await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
+      if (doCheckpoint) await this.#doCheckpoint()
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
       return this.fs!.dumpTar(dbname, compression)
     })
 
     return data
+  }
+
+  /**
+   * Run a `CHECKPOINT`: write all changed data, including the position of every
+   * sequence, to the data files. A copy of the data files then starts without
+   * crash recovery. Without it, a sequence resumes at the value Postgres logged
+   * ahead (up to 32 more).
+   * Must be called with the query mutex held. It does nothing when the instance
+   * is not running or a transaction is open.
+   */
+  async #doCheckpoint() {
+    // nothing is running in the instance used by initdb, and CHECKPOINT can
+    // fail inside a transaction block, which would abort the transaction
+    if (!this.#running || this.#transactionMutex.isLocked()) return
+    try {
+      await this.execProtocol(serialize.query('CHECKPOINT'), {
+        syncToFs: false,
+        throwOnError: false,
+      })
+    } catch {
+      // a failed checkpoint must not block the copy
+    }
   }
 
   /**
@@ -1352,9 +1410,27 @@ export class PGlite
     return x
   }
 
-  async clone(): Promise<PGliteInterface> {
-    const dump = await this.dumpDataDir('none')
-    return PGlite.create({ loadDataDir: dump, extensions: this.#extensions })
+  /**
+   * Clone the current instance.
+   * @param doCheckpoint Run a `CHECKPOINT` before copying, so that sequences of
+   * the clone continue where the source stopped. Defaults to `true`. Pass
+   * `false` to skip it, which is faster, but a sequence of the clone may jump
+   * ahead by up to 32 values.
+   */
+  async clone(doCheckpoint = true): Promise<PGliteInterface> {
+    // hold the query mutex so that no write lands between checkpoint and copy
+    return await this.#queryMutex.runExclusive(async () => {
+      await this._checkReady()
+      if (doCheckpoint) await this.#doCheckpoint()
+      return PGlite.create({
+        pgDataProxyFs: {
+          fs: this.Module.FS,
+          readOnly: true,
+          pgDataPath: PGDATA,
+        },
+        extensions: this.#extensions,
+      })
+    })
   }
 
   _runExclusiveListen<T>(fn: () => Promise<T>): Promise<T> {

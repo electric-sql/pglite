@@ -327,7 +327,7 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
           const columns = [
             ...(
               await tx.query<any>(`
-                SELECT column_name, data_type, udt_name
+                SELECT column_name, data_type, udt_schema, udt_name
                 FROM information_schema.columns 
                 WHERE table_name = 'live_query_${id}_view'
               `)
@@ -361,37 +361,40 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                       .join(',\n')},
                     ARRAY[]::text[] AS __changed_columns__
                   FROM curr
-                  LEFT JOIN prev ON curr.${key} = prev.${key}
-                  WHERE prev.${key} IS NULL
+                  LEFT JOIN prev ON curr."${key}" = prev."${key}"
+                  WHERE prev."${key}" IS NULL
                 UNION ALL
                   -- DELETE operations: Include only the primary key
                   SELECT 
                     'DELETE' AS __op__,
                     ${columns
-                      .map(({ column_name, data_type, udt_name }) => {
-                        if (column_name === key) {
-                          return `prev."${column_name}" AS "${column_name}"`
-                        } else {
-                          return `NULL${data_type === 'USER-DEFINED' ? `::${udt_name}` : ``} AS "${column_name}"`
-                        }
-                      })
+                      .map(
+                        ({ column_name, data_type, udt_schema, udt_name }) => {
+                          if (column_name === key) {
+                            return `prev."${column_name}" AS "${column_name}"`
+                          } else {
+                            return `NULL${data_type === 'USER-DEFINED' ? `::"${udt_schema}"."${udt_name}"` : ``} AS "${column_name}"`
+                          }
+                        },
+                      )
                       .join(',\n')},
                       ARRAY[]::text[] AS __changed_columns__
                   FROM prev
-                  LEFT JOIN curr ON prev.${key} = curr.${key}
-                  WHERE curr.${key} IS NULL
+                  LEFT JOIN curr ON prev."${key}" = curr."${key}"
+                  WHERE curr."${key}" IS NULL
                 UNION ALL
                   -- UPDATE operations: Include only changed columns
                   SELECT 
                     'UPDATE' AS __op__,
                     ${columns
-                      .map(({ column_name, data_type, udt_name }) =>
-                        column_name === key
-                          ? `curr."${column_name}" AS "${column_name}"`
-                          : `CASE 
+                      .map(
+                        ({ column_name, data_type, udt_schema, udt_name }) =>
+                          column_name === key
+                            ? `curr."${column_name}" AS "${column_name}"`
+                            : `CASE 
                               WHEN curr."${column_name}" IS DISTINCT FROM prev."${column_name}" 
                               THEN curr."${column_name}"
-                              ELSE NULL${data_type === 'USER-DEFINED' ? `::${udt_name}` : ``}
+                              ELSE NULL${data_type === 'USER-DEFINED' ? `::"${udt_schema}"."${udt_name}"` : ``}
                               END AS "${column_name}"`,
                       )
                       .join(',\n')},
@@ -409,7 +412,7 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                           ', ',
                         )}]) WHERE unnest IS NOT NULL) AS __changed_columns__
                   FROM curr
-                  INNER JOIN prev ON curr.${key} = prev.${key}
+                  INNER JOIN prev ON curr."${key}" = prev."${key}"
                   WHERE NOT (curr IS NOT DISTINCT FROM prev)
                 )
               SELECT * FROM data_diff;

@@ -724,6 +724,111 @@ await testEsmCjsAndDTC(async (importType) => {
       ])
     })
 
+    it('incremental query with a mixed-case key', async () => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS "camelTable" (
+          "userId" INT PRIMARY KEY,
+          "displayName" TEXT
+        );
+      `)
+
+      await db.exec(`
+        INSERT INTO "camelTable" ("userId", "displayName")
+        VALUES (1, 'one'), (2, 'two');
+      `)
+
+      let updatedResults
+      const eventTarget = new EventTarget()
+
+      const { initialResults, unsubscribe } = await db.live.incrementalQuery(
+        'SELECT * FROM "camelTable" ORDER BY "userId";',
+        [],
+        'userId',
+        (result) => {
+          updatedResults = result
+          eventTarget.dispatchEvent(new Event('change'))
+        },
+      )
+
+      expect(initialResults.rows).toEqual([
+        { userId: 1, displayName: 'one' },
+        { userId: 2, displayName: 'two' },
+      ])
+
+      await db.exec(
+        `UPDATE "camelTable" SET "displayName" = 'uno' WHERE "userId" = 1;`,
+      )
+
+      await new Promise((resolve) =>
+        eventTarget.addEventListener('change', resolve, { once: true }),
+      )
+
+      expect(updatedResults.rows).toEqual([
+        { userId: 1, displayName: 'uno' },
+        { userId: 2, displayName: 'two' },
+      ])
+
+      await db.exec(`DELETE FROM "camelTable" WHERE "userId" = 2;`)
+
+      await new Promise((resolve) =>
+        eventTarget.addEventListener('change', resolve, { once: true }),
+      )
+
+      expect(updatedResults.rows).toEqual([{ userId: 1, displayName: 'uno' }])
+
+      await unsubscribe()
+    })
+
+    it('live changes with a mixed-case enum type', async () => {
+      await db.exec(`
+        CREATE TYPE "Status" AS ENUM ('active', 'inactive');
+        CREATE TABLE IF NOT EXISTS "enumTable" (
+          id INT PRIMARY KEY,
+          "Status" "Status"
+        );
+        INSERT INTO "enumTable" (id, "Status")
+        VALUES (1, 'active'), (2, 'active');
+      `)
+
+      let updatedChanges
+      const eventTarget = new EventTarget()
+
+      const { initialChanges, unsubscribe } = await db.live.changes(
+        'SELECT * FROM "enumTable" ORDER BY id;',
+        [],
+        'id',
+        (changes) => {
+          updatedChanges = changes
+          eventTarget.dispatchEvent(new Event('change'))
+        },
+      )
+
+      expect(initialChanges.map((c) => [c.__op__, c.id, c.Status])).toEqual([
+        ['INSERT', 1, 'active'],
+        ['INSERT', 2, 'active'],
+      ])
+
+      await db.exec(`
+        UPDATE "enumTable" SET "Status" = 'inactive' WHERE id = 1;
+        DELETE FROM "enumTable" WHERE id = 2;
+      `)
+
+      await new Promise((resolve) =>
+        eventTarget.addEventListener('change', resolve, { once: true }),
+      )
+
+      expect(
+        updatedChanges
+          .map((c) => [c.__op__, c.id, c.Status])
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['UPDATE', 1, 'inactive'],
+        ['DELETE', 2, null],
+      ])
+
+      await unsubscribe()
+    })
+
     it('basic live changes', async () => {
       await db.exec(`
         CREATE TABLE IF NOT EXISTS testTable (

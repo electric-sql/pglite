@@ -84,13 +84,18 @@ export interface DumpDataDirResult {
   filename: string
 }
 
+export interface PgDataProxyFs {
+  fs: pglUtils.FS
+  pgDataPath: string
+  readOnly: boolean
+}
 export interface PGliteOptions<TExtensions extends Extensions = Extensions> {
   noInitDb?: boolean
   dataDir?: string
   username?: string
   database?: string
   fs?: Filesystem
-  pgDataProxyFs?: pglUtils.FS
+  pgDataProxyFs?: PgDataProxyFs
   debug?: DebugLevel
   relaxedDurability?: boolean
   extensions?: TExtensions
@@ -156,7 +161,10 @@ export type PGliteInterface<T extends Extensions = Extensions> =
       callback: (channel: string, payload: string) => void,
     ): () => void
     offNotification(callback: (channel: string, payload: string) => void): void
-    dumpDataDir(compression?: DumpTarCompressionOptions): Promise<File | Blob>
+    dumpDataDir(
+      compression?: DumpTarCompressionOptions,
+      doCheckpoint?: boolean,
+    ): Promise<File | Blob>
     refreshArrayTypes(): Promise<void>
   }
 

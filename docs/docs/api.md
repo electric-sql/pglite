@@ -119,6 +119,10 @@ Path to the directory for storing the Postgres database. You can provide a URI s
 - `postgresqlconf?: string[] | string` <br />
   A `postgresql.conf` file as an array of strings or a single string. You can use it to pass parameters to the PostgreSQL process. See [official documentation](https://www.postgresql.org/docs/current/config-setting.html#CONFIG-SETTING-CONFIGURATION-FILE) for details.
 
+- `pgDataProxyFs?: PgDataProxyFs` <br />
+  PGDATA directory can be shared between modules. For example this is used during initialization of the database, when the PGlite instance that is run by `initdb` shares the same PGDATA directory with the long lived instance that will execute the user queries. This avoids copying the folders between thos instances.
+  The same is used by `clone()`: the PGDATA directory of the cloned instance is mounted in a temp folder inside the cloning instance from where it is copied to the PGDATA dir.
+
 #### `options.extensions`
 
 PGlite and Postgres extensions are loaded into a PGLite instance on start, and can include both a WASM build of a Postgres extension and/or a PGlite client plugin.
@@ -285,6 +289,8 @@ await pg.transaction(async (tx) => {
 
 Close the database, ensuring it is shut down cleanly.
 
+A persistent database that is not closed (a closed browser tab, a killed process) is recovered from its write-ahead log on the next start, and a `SERIAL` column can skip up to 32 values. See [IndexedDB FS](./filesystems.md#sequences-after-a-tab-closes-without-close).
+
 ### listen
 
 `.listen(channel: string, callback: (payload: string) => void): Promise<(() => Promise<void>>`
@@ -326,11 +332,13 @@ Remove an event handler for all notifications received from Postgres.
 
 ### dumpDataDir
 
-`dumpDataDir(compression?: 'auto' | 'gzip' | 'none'): Promise<File | Blob>`
+`dumpDataDir(compression?: 'auto' | 'gzip' | 'none', doCheckpoint?: boolean): Promise<File | Blob>`
 
 Dump the Postgres `datadir` to a Gzipped tarball.
 
 The compression option defaults to `auto` which uses compression where possible. You can explicit opt in or out of compression with `gzip` and `none`. When you specify that compression is required with `gzip`, if the environment doesn't support a suitable compression API it will throw an error.
+
+By default a `CHECKPOINT` runs before the dump, so the dump can be loaded without crash recovery and its sequences continue where the source stopped. Pass `false` as `doCheckpoint` to skip it. Dumping is then faster, but a `SERIAL` column of the loaded copy can skip up to 32 values.
 
 This can then be used in combination with the [`loadDataDir`](#options) option when starting PGlite to load a dumped database from storage.
 
@@ -402,9 +410,11 @@ await pg.describeQuery('SELECT * FROM test WHERE name = $1', ['test'])
 
 ### clone
 
-`.clone(): Promise<PGlite>`
+`.clone(doCheckpoint?: boolean): Promise<PGlite>`
 
 Clones the current instance. This is useful when a series of operations, like unit or integration test, need to be run on the same database without having to recreate the database each time, or for each test.
+
+By default a `CHECKPOINT` runs before the copy, so the clone starts without crash recovery and its sequences continue where the source stopped. Pass `false` as `doCheckpoint` to skip it. Cloning is then faster, but a `SERIAL` column of the clone can skip up to 32 values.
 
 ### copyToFS
 
