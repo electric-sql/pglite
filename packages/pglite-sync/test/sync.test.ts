@@ -1968,4 +1968,96 @@ describe('pglite-sync', () => {
 
     shape.unsubscribe()
   })
+
+  it.each([
+    {
+      name: 'a type name starting with an underscore',
+      schema: 'public',
+      table: 'underscore_test',
+      type: '_Status',
+      column: 'status',
+    },
+    {
+      name: 'identifiers containing double quotes',
+      schema: 'my"schema',
+      table: 'my"table',
+      type: 'my"type',
+      column: 'my"column',
+    },
+  ])(
+    'handles $name with json_to_recordset',
+    async ({ schema, table, type, column }) => {
+      const quote = (s: string) => `"${s.replace(/"/g, '""')}"`
+      const qualifiedType = `${quote(schema)}.${quote(type)}`
+      const qualifiedTable = `${quote(schema)}.${quote(table)}`
+      await pg.exec(`
+        CREATE SCHEMA IF NOT EXISTS ${quote(schema)};
+        CREATE TYPE ${qualifiedType} AS ENUM ('sad', 'happy');
+        CREATE TABLE ${qualifiedTable} (
+          id SERIAL PRIMARY KEY,
+          ${quote(column)} ${qualifiedType},
+          list ${qualifiedType}[]
+        );
+      `)
+
+      let feedMessages: (
+        messages: MultiShapeMessage[],
+      ) => Promise<void> = async (_) => {}
+      MockMultiShapeStream.mockImplementation(() => ({
+        subscribe: vi.fn(
+          (cb: (messages: MultiShapeMessage[]) => Promise<void>) => {
+            feedMessages = (messages) =>
+              cb([
+                ...messages,
+                {
+                  shape: 'shape',
+                  headers: {
+                    control: 'up-to-date',
+                    global_last_seen_lsn: '0',
+                  },
+                },
+              ])
+          },
+        ),
+        unsubscribeAll: vi.fn(),
+        isUpToDate: true,
+        shapes: {
+          shape: {
+            subscribe: vi.fn(),
+            unsubscribeAll: vi.fn(),
+          },
+        },
+      }))
+
+      const shape = await pg.electric.syncShapeToTable({
+        shape: {
+          url: 'http://localhost:3000/v1/shape',
+          params: { table },
+        },
+        schema,
+        table,
+        primaryKey: ['id'],
+        initialInsertMethod: 'json',
+        shapeKey: null,
+      })
+
+      await feedMessages([
+        {
+          headers: { operation: 'insert' as const },
+          key: 'id1',
+          value: { id: 1, [column]: 'happy', list: ['sad', 'happy'] },
+          shape: 'shape',
+        },
+      ])
+
+      const result = await pg.query(
+        `SELECT id, ${quote(column)}::text AS value, list::text AS list FROM ${qualifiedTable}`,
+      )
+      expect(result.rows).toEqual([
+        { id: 1, value: 'happy', list: '{sad,happy}' },
+      ])
+
+      shape.unsubscribe()
+    },
+  )
 })
