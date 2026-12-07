@@ -299,11 +299,12 @@ export async function applyMessagesToTableWithJson({
   const columns = (
     await pg.query<{
       column_name: string
+      udt_schema: string
       udt_name: string
       data_type: string
     }>(
       `
-        SELECT column_name, udt_name, data_type
+        SELECT column_name, udt_schema, udt_name, data_type
         FROM information_schema.columns
         WHERE table_name = $1 AND table_schema = $2
       `,
@@ -320,11 +321,18 @@ export async function applyMessagesToTableWithJson({
       `
         INSERT INTO "${schema}"."${table}"
         SELECT x.* from json_to_recordset($1) as x(${columns
-          .map(
-            (x) =>
-              `"${x.column_name}" ${x.udt_name.replace(/^_/, '')}` +
-              (x.data_type === 'ARRAY' ? `[]` : ''),
-          )
+          .map((x) => {
+            // Quote user-defined types (e.g. mixed-case enums) so they keep their case
+            const typeName = x.udt_name.replace(/^_/, '')
+            const type =
+              x.udt_schema === 'pg_catalog'
+                ? typeName
+                : `"${x.udt_schema}"."${typeName}"`
+            return (
+              `"${x.column_name}" ${type}` +
+              (x.data_type === 'ARRAY' ? `[]` : '')
+            )
+          })
           .join(', ')})
       `,
       [maxdata],

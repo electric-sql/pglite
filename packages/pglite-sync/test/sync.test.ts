@@ -1890,4 +1890,82 @@ describe('pglite-sync', () => {
 
     shape.unsubscribe()
   })
+  it('handles user-defined enum column types with json_to_recordset', async () => {
+    await pg.exec(`
+      DROP TABLE IF EXISTS enum_test;
+      DROP TYPE IF EXISTS "Mood";
+      CREATE TYPE "Mood" AS ENUM ('sad', 'happy');
+      CREATE TABLE enum_test (
+        id SERIAL PRIMARY KEY,
+        mood "Mood",
+        moods "Mood"[]
+      );
+    `)
+
+    let feedMessages: (messages: MultiShapeMessage[]) => Promise<void> = async (
+      _,
+    ) => {}
+    MockMultiShapeStream.mockImplementation(() => ({
+      subscribe: vi.fn(
+        (cb: (messages: MultiShapeMessage[]) => Promise<void>) => {
+          feedMessages = (messages) =>
+            cb([
+              ...messages,
+              {
+                shape: 'shape',
+                headers: {
+                  control: 'up-to-date',
+                  global_last_seen_lsn: '0',
+                },
+              },
+            ])
+        },
+      ),
+      unsubscribeAll: vi.fn(),
+      isUpToDate: true,
+      shapes: {
+        shape: {
+          subscribe: vi.fn(),
+          unsubscribeAll: vi.fn(),
+        },
+      },
+    }))
+
+    const shape = await pg.electric.syncShapeToTable({
+      shape: {
+        url: 'http://localhost:3000/v1/shape',
+        params: { table: 'enum_test' },
+      },
+      table: 'enum_test',
+      primaryKey: ['id'],
+      initialInsertMethod: 'json',
+      shapeKey: null,
+    })
+
+    await feedMessages([
+      {
+        headers: { operation: 'insert' as const },
+        key: 'id1',
+        value: { id: 1, mood: 'happy', moods: ['sad', 'happy'] },
+        shape: 'shape',
+      },
+    ])
+
+    await vi.waitUntil(async () => {
+      const result = await pg.sql<{ count: number }>`
+        SELECT COUNT(*) as count FROM enum_test;
+      `
+      return result.rows[0].count === 1
+    })
+
+    const result = await pg.sql`
+      SELECT id, mood::text AS mood, moods::text[] AS moods
+      FROM enum_test ORDER BY id;
+    `
+    expect(result.rows).toEqual([
+      { id: 1, mood: 'happy', moods: ['sad', 'happy'] },
+    ])
+
+    shape.unsubscribe()
+  })
 })
