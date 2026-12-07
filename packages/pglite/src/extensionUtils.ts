@@ -54,7 +54,6 @@ export async function loadExtensions(
   mod: PostgresMod,
   log: (...args: any[]) => void,
 ): Promise<void> {
-  const soPreloads = new Array<() => Promise<void>>()
   for (const ext in mod.pg_extensions) {
     let blob
     try {
@@ -65,22 +64,12 @@ export async function loadExtensions(
     }
     if (blob) {
       const bytes = new Uint8Array(await blob.arrayBuffer())
-      soPreloads.push(...loadExtension(mod, ext, bytes, log))
+      // One extension at a time: the side modules of two extensions must not
+      // be instantiated concurrently either, see loadExtension (issue #1254).
+      await Promise.all(loadExtension(mod, ext, bytes, log))
     } else {
       console.error('Could not get binary data for extension:', ext)
     }
-  }
-  // Preload the side modules one at a time, across all bundles. When a module
-  // finishes, Emscripten's postInstantiation calls reportUndefinedSymbols(),
-  // which checks every pending GOT entry, including those of a module that is
-  // still being instantiated concurrently. That check then fails, after
-  // updateGOT() has registered the module's exports but before its data
-  // relocations and constructors ran, and a later dlopen() of the same library
-  // reuses those GOT entries: "indirect call to null" at CREATE EXTENSION.
-  // Whether that happens depends on the order in which the compilations
-  // finish, so it varied by engine (see issue #1254).
-  for (const preload of soPreloads) {
-    await preload()
   }
 }
 
@@ -89,10 +78,15 @@ function loadExtension(
   _ext: string,
   bytes: Uint8Array,
   log: (...args: any[]) => void,
-): Array<() => Promise<void>> {
-  const soPreloads: Array<() => Promise<void>> = []
-  // sorted so that the side modules are preloaded in a stable order, e.g.
-  // postgis-3.so before postgis_topology-3.so
+): Promise<void>[] {
+  const soPreloadPromises: Promise<void>[] = []
+  // Preload the side modules one at a time. When a module finishes,
+  // Emscripten's reportUndefinedSymbols() checks the whole GOT, including the
+  // entries of a module still being instantiated, and throws after updateGOT()
+  // but before the relocations and constructors ran: CREATE EXTENSION then
+  // fails with "indirect call to null" (issue #1254).
+  let soPreload: Promise<void> = new Promise<void>((resolve) => resolve())
+  // sort is a hack to make PostGIS work. we need to preload postgis-3.so BEFORE postgis_topology-3.so
   const data = tinyTar
     .untar(bytes)
     .sort((a, b) => (a.name > b.name ? 1 : a.name < b.name ? -1 : 0))
@@ -110,43 +104,44 @@ function loadExtension(
         // async WASM compilation done by Emscripten's wasm preload plugin.
         // The plugin calls extOk only after preloadedWasm[path] is set, so
         // awaiting this ensures dlopen finds the pre-compiled module.
-        // Started by loadExtensions, once the previous side module is done.
-        const soPreload = () =>
-          new Promise<void>((resolve, _reject) => {
-            const extOk = (...args: any[]) => {
-              log('pgfs:ext OK', filePath, args)
-              resolve()
-            }
-            const extFail = (...args: any[]) => {
-              log('pgfs:ext FAIL', filePath, args)
-              // hope for the best: it's not the end even if we were unable to preload a file
-              // emscripten will try again if/when needed and do a wasm.compile on the main thread
-              // but we still need to copy it to our filesystem
-              copyToFS(mod.FS, filePath, entry.data)
-              resolve()
-              // _reject(new Error(`Failed to preload ${filePath}`))
-            }
-            // Keep the .so suffix so Emscripten's wasm preload plugin canHandle() matches,
-            // triggering async WebAssembly.instantiate. The compiled module is stored in
-            // preloadedWasm under the path with .so.
-            mod.FS.createPreloadedFile(
-              dirPath,
-              soName,
-              entry.data as any, // There is a type error in Emscripten's FS.createPreloadedFile, this excepts a Uint8Array, but the type is defined as any
-              true,
-              true,
-              extOk,
-              extFail,
-              false,
-            )
-          })
-        soPreloads.push(soPreload)
+        soPreload = soPreload.then(
+          () =>
+            new Promise<void>((resolve, _reject) => {
+              const extOk = (...args: any[]) => {
+                log('pgfs:ext OK', filePath, args)
+                resolve()
+              }
+              const extFail = (...args: any[]) => {
+                log('pgfs:ext FAIL', filePath, args)
+                // hope for the best: it's not the end even if we were unable to preload a file
+                // emscripten will try again if/when needed and do a wasm.compile on the main thread
+                // but we still need to copy it to our filesystem
+                copyToFS(mod.FS, filePath, entry.data)
+                resolve()
+                // _reject(new Error(`Failed to preload ${filePath}`))
+              }
+              // Keep the .so suffix so Emscripten's wasm preload plugin canHandle() matches,
+              // triggering async WebAssembly.instantiate. The compiled module is stored in
+              // preloadedWasm under the path with .so.
+              mod.FS.createPreloadedFile(
+                dirPath,
+                soName,
+                entry.data as any, // There is a type error in Emscripten's FS.createPreloadedFile, this excepts a Uint8Array, but the type is defined as any
+                true,
+                true,
+                extOk,
+                extFail,
+                false,
+              )
+            }),
+        )
+        soPreloadPromises.push(soPreload)
       } else {
         copyToFS(mod.FS, filePath, entry.data)
       }
     }
   })
-  return soPreloads
+  return soPreloadPromises
 }
 
 export function copyToFS(
