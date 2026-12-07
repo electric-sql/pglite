@@ -16,6 +16,7 @@ describe('NODEFS', () => {
   })
   afterAll(async () => {
     await fs.rm(folderPath, { force: true, recursive: true })
+    await fs.rm('./pgdata-test', { force: true, recursive: true })
   })
   it('reuse persisted folder', async () => {
     await fs.rm(folderPath, { force: true, recursive: true })

@@ -22,6 +22,7 @@ describe('XML functionality', () => {
 
   afterAll(async () => {
     await db.close()
+    await fs.rm('./pgdata-test-xml', { force: true, recursive: true })
   })
 
   it('should create XML documents', async () => {
