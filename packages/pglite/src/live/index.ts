@@ -327,7 +327,7 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
           const columns = [
             ...(
               await tx.query<any>(`
-                SELECT column_name, data_type, udt_name
+                SELECT column_name, data_type, udt_schema, udt_name
                 FROM information_schema.columns 
                 WHERE table_name = 'live_query_${id}_view'
               `)
@@ -368,13 +368,15 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                   SELECT 
                     'DELETE' AS __op__,
                     ${columns
-                      .map(({ column_name, data_type, udt_name }) => {
-                        if (column_name === key) {
-                          return `prev."${column_name}" AS "${column_name}"`
-                        } else {
-                          return `NULL${data_type === 'USER-DEFINED' ? `::${udt_name}` : ``} AS "${column_name}"`
-                        }
-                      })
+                      .map(
+                        ({ column_name, data_type, udt_schema, udt_name }) => {
+                          if (column_name === key) {
+                            return `prev."${column_name}" AS "${column_name}"`
+                          } else {
+                            return `NULL${data_type === 'USER-DEFINED' ? `::"${udt_schema}"."${udt_name}"` : ``} AS "${column_name}"`
+                          }
+                        },
+                      )
                       .join(',\n')},
                       ARRAY[]::text[] AS __changed_columns__
                   FROM prev
@@ -385,13 +387,14 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                   SELECT 
                     'UPDATE' AS __op__,
                     ${columns
-                      .map(({ column_name, data_type, udt_name }) =>
-                        column_name === key
-                          ? `curr."${column_name}" AS "${column_name}"`
-                          : `CASE 
+                      .map(
+                        ({ column_name, data_type, udt_schema, udt_name }) =>
+                          column_name === key
+                            ? `curr."${column_name}" AS "${column_name}"`
+                            : `CASE 
                               WHEN curr."${column_name}" IS DISTINCT FROM prev."${column_name}" 
                               THEN curr."${column_name}"
-                              ELSE NULL${data_type === 'USER-DEFINED' ? `::${udt_name}` : ``}
+                              ELSE NULL${data_type === 'USER-DEFINED' ? `::"${udt_schema}"."${udt_name}"` : ``}
                               END AS "${column_name}"`,
                       )
                       .join(',\n')},
