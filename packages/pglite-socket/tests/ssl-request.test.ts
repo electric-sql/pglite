@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
+  GSSENC_REQUEST_CODE,
   PGLiteSocketHandler,
   SSL_REQUEST_CODE,
   SSL_REQUEST_LENGTH,
@@ -75,5 +76,33 @@ describe('PGLiteSocketHandler PostgreSQL SSLRequest (protocol-message-formats)',
 
     expect(socketStub.write).toHaveBeenCalledWith(Buffer.from('N'))
     expect(queryQueueStub.enqueue).not.toHaveBeenCalled()
+  })
+
+  it("answers GSSENCRequest with 'N' and then accepts the StartupMessage", async () => {
+    await handler.attach(socketStub)
+
+    const gssRequest = Buffer.alloc(8)
+    gssRequest.writeInt32BE(8, 0)
+    gssRequest.writeInt32BE(GSSENC_REQUEST_CODE, 4)
+    socketStub.emit('data', gssRequest)
+
+    await flushEventLoop()
+
+    expect(socketStub.write).toHaveBeenCalledWith(Buffer.from('N'))
+    expect(queryQueueStub.enqueue).not.toHaveBeenCalled()
+
+    const params = Buffer.from('user\0postgres\0\0')
+    const startup = Buffer.alloc(8 + params.length)
+    startup.writeInt32BE(startup.length, 0)
+    startup.writeInt32BE(196608, 4)
+    params.copy(startup, 8)
+    socketStub.emit('data', startup)
+
+    await flushEventLoop()
+
+    expect(queryQueueStub.enqueue).toHaveBeenCalledTimes(1)
+    expect(Buffer.from(queryQueueStub.enqueue.mock.calls[0][1])).toEqual(
+      startup,
+    )
   })
 })
