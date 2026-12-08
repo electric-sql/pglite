@@ -2,6 +2,10 @@ import { ChangeMessage } from '@electric-sql/client'
 import type { PGliteInterface, Transaction } from '@electric-sql/pglite'
 import type { MapColumns, InsertChangeMessage } from './types'
 
+export function quoteIdent(identifier: string): string {
+  return `"${identifier.replace(/"/g, '""')}"`
+}
+
 export interface ApplyMessageToTableOptions {
   pg: PGliteInterface | Transaction
   table: string
@@ -38,12 +42,12 @@ export async function applyMessageToTable({
         const nonPkColumns = columns.filter((c) => !primaryKey.includes(c))
         if (nonPkColumns.length > 0) {
           onConflictClause = `
-            ON CONFLICT (${primaryKey.map((c) => `"${c}"`).join(', ')})
-            DO UPDATE SET ${nonPkColumns.map((c) => `"${c}" = EXCLUDED."${c}"`).join(', ')}
+            ON CONFLICT (${primaryKey.map(quoteIdent).join(', ')})
+            DO UPDATE SET ${nonPkColumns.map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`).join(', ')}
           `
         } else {
           onConflictClause = `
-            ON CONFLICT (${primaryKey.map((c) => `"${c}"`).join(', ')})
+            ON CONFLICT (${primaryKey.map(quoteIdent).join(', ')})
             DO NOTHING
           `
         }
@@ -51,8 +55,8 @@ export async function applyMessageToTable({
 
       return await pg.query(
         `
-            INSERT INTO "${schema}"."${table}"
-            (${columns.map((s) => '"' + s + '"').join(', ')})
+            INSERT INTO ${quoteIdent(schema)}.${quoteIdent(table)}
+            (${columns.map(quoteIdent).join(', ')})
             VALUES
             (${columns.map((_v, i) => '$' + (i + 1)).join(', ')})
             ${onConflictClause}
@@ -70,14 +74,14 @@ export async function applyMessageToTable({
       if (columns.length === 0) return // nothing to update
       return await pg.query(
         `
-            UPDATE "${schema}"."${table}"
+            UPDATE ${quoteIdent(schema)}.${quoteIdent(table)}
             SET ${columns
-              .map((column, i) => '"' + column + '" = $' + (i + 1))
+              .map((column, i) => `${quoteIdent(column)} = $${i + 1}`)
               .join(', ')}
             WHERE ${primaryKey
               .map(
                 (column, i) =>
-                  '"' + column + '" = $' + (columns.length + i + 1),
+                  `${quoteIdent(column)} = $${columns.length + i + 1}`,
               )
               .join(' AND ')}
           `,
@@ -92,9 +96,9 @@ export async function applyMessageToTable({
       if (debug) console.log('deleting', data)
       return await pg.query(
         `
-            DELETE FROM "${schema}"."${table}"
+            DELETE FROM ${quoteIdent(schema)}.${quoteIdent(table)}
             WHERE ${primaryKey
-              .map((column, i) => '"' + column + '" = $' + (i + 1))
+              .map((column, i) => `${quoteIdent(column)} = $${i + 1}`)
               .join(' AND ')}
           `,
         [...primaryKey.map((column) => data[column])],
@@ -214,21 +218,21 @@ export async function applyInsertsToTable({
       const nonPkColumns = columns.filter((c) => !primaryKey.includes(c))
       if (nonPkColumns.length > 0) {
         onConflictClause = `
-          ON CONFLICT (${primaryKey.map((c) => `"${c}"`).join(', ')})
-          DO UPDATE SET ${nonPkColumns.map((c) => `"${c}" = EXCLUDED."${c}"`).join(', ')}
+          ON CONFLICT (${primaryKey.map(quoteIdent).join(', ')})
+          DO UPDATE SET ${nonPkColumns.map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`).join(', ')}
         `
       } else {
         // All columns are primary key, just ignore duplicates
         onConflictClause = `
-          ON CONFLICT (${primaryKey.map((c) => `"${c}"`).join(', ')})
+          ON CONFLICT (${primaryKey.map(quoteIdent).join(', ')})
           DO NOTHING
         `
       }
     }
 
     const sql = `
-      INSERT INTO "${schema}"."${table}"
-      (${columns.map((s) => `"${s}"`).join(', ')})
+      INSERT INTO ${quoteIdent(schema)}.${quoteIdent(table)}
+      (${columns.map(quoteIdent).join(', ')})
       VALUES
       ${batch.map((_, j) => `(${columns.map((_v, k) => '$' + (j * columns.length + k + 1)).join(', ')})`).join(', ')}
       ${onConflictClause}
@@ -299,11 +303,12 @@ export async function applyMessagesToTableWithJson({
   const columns = (
     await pg.query<{
       column_name: string
+      udt_schema: string
       udt_name: string
       data_type: string
     }>(
       `
-        SELECT column_name, udt_name, data_type
+        SELECT column_name, udt_schema, udt_name, data_type
         FROM information_schema.columns
         WHERE table_name = $1 AND table_schema = $2
       `,
@@ -318,13 +323,21 @@ export async function applyMessagesToTableWithJson({
     const maxdata = data.slice(i, i + MAX)
     await pg.query(
       `
-        INSERT INTO "${schema}"."${table}"
+        INSERT INTO ${quoteIdent(schema)}.${quoteIdent(table)}
         SELECT x.* from json_to_recordset($1) as x(${columns
-          .map(
-            (x) =>
-              `"${x.column_name}" ${x.udt_name.replace(/^_/, '')}` +
-              (x.data_type === 'ARRAY' ? `[]` : ''),
-          )
+          .map((x) => {
+            // Array types are named after their element type with a `_` prefix
+            const isArray = x.data_type === 'ARRAY'
+            const typeName = isArray ? x.udt_name.slice(1) : x.udt_name
+            // Quote user-defined types (e.g. mixed-case enums) so they keep their case
+            const type =
+              x.udt_schema === 'pg_catalog'
+                ? typeName
+                : `${quoteIdent(x.udt_schema)}.${quoteIdent(typeName)}`
+            return (
+              `${quoteIdent(x.column_name)} ${type}` + (isArray ? `[]` : '')
+            )
+          })
           .join(', ')})
       `,
       [maxdata],
@@ -376,7 +389,7 @@ export async function applyMessagesToTableWithCopy({
   // Perform COPY FROM
   await pg.query(
     `
-      COPY "${schema}"."${table}" (${columns.map((c) => `"${c}"`).join(', ')})
+      COPY ${quoteIdent(schema)}.${quoteIdent(table)} (${columns.map(quoteIdent).join(', ')})
       FROM '/dev/blob'
       WITH (FORMAT csv, NULL '\\N')
     `,
