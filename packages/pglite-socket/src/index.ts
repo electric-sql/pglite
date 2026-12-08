@@ -1,4 +1,4 @@
-import type { PGlite } from '@electric-sql/pglite'
+import { protocol, type PGlite } from '@electric-sql/pglite'
 import { type Server, type Socket, createServer } from 'net'
 
 // Connection queue timeout in milliseconds
@@ -29,7 +29,9 @@ class QueryQueueManager {
   private processing = false
   private db: PGlite
   private debug: boolean
-  private lastHandlerId: null | number = null
+  private owner: number | null = null
+  private awaitingSync = false
+  private cleanupError?: Error
 
   constructor(db: PGlite, debug = false) {
     this.db = db
@@ -47,6 +49,7 @@ class QueryQueueManager {
     message: Uint8Array,
     onData: (data: Uint8Array) => void,
   ): Promise<number> {
+    if (this.cleanupError) throw this.cleanupError
     return new Promise((resolve, reject) => {
       const query: QueuedQuery = {
         handlerId,
@@ -77,53 +80,66 @@ class QueryQueueManager {
     this.processing = true
 
     while (this.queue.length > 0) {
-      let query
-
-      if (this.db.isInTransaction() && this.lastHandlerId) {
-        const i = this.queue.findIndex(
-          (q) => q.handlerId === this.lastHandlerId,
-        )
-        if (i === -1) {
-          // we didn't find any other query from the same client!
-          this.log(
-            `transaction started, but no query from the same handler id found in queue`,
-            this.lastHandlerId,
-          )
-          query = null
-        } else {
-          query = this.queue.splice(i, 1)[0]
-        }
-      } else {
-        query = this.queue.shift()
-      }
-      if (!query) break
+      const index =
+        this.owner === null
+          ? 0
+          : this.queue.findIndex((q) => q.handlerId === this.owner)
+      if (index === -1) break
+      const [query] = this.queue.splice(index, 1)
 
       const waitTime = Date.now() - query.timestamp
       this.log(
         `processing query from handler #${query.handlerId} (waited ${waitTime}ms)`,
       )
 
+      const type = String.fromCharCode(query.message[0])
+      if (type === 'X') {
+        // PGlite ignores Terminate. Reset the owner just as on TCP close.
+        await this.clearTransactionIfNeeded(query.handlerId)
+        query.resolve(0)
+        continue
+      }
+
       let result = 0
+      this.owner = query.handlerId // detach must also see an in-flight owner
       try {
-        // Execute the query with exclusive access to PGlite
         await this.db.runExclusive(async () => {
-          return await this.db.execProtocolRawStream(query.message, {
+          // Both simple Query and fast-path FunctionCall return ReadyForQuery,
+          // unless ignored after an extended-query error. Only parse their
+          // replies mid-exchange; ordinary query results stay on the raw path.
+          const parser =
+            this.awaitingSync && (type === 'Q' || type === 'F')
+              ? new protocol.Parser()
+              : undefined
+          await this.db.execProtocolRawStream(query.message, {
             onRawData: (data) => {
               result += data.length
+              parser?.parse(data, (msg) => {
+                if (msg.name === 'readyForQuery') this.awaitingSync = false
+              })
               query.onData(data)
             },
           })
+          // Parse, Bind, Describe, Execute and Close use shared statement or
+          // portal state. Flush does not end the exchange.
+          if ('PBDEC'.includes(type)) this.awaitingSync = true
+          if (type === 'S') this.awaitingSync = false
+          if (!this.awaitingSync && !this.db.isInTransaction()) {
+            this.owner = null
+          }
         })
       } catch (error) {
         this.log(`query from handler #${query.handlerId} failed:`, error)
+        // Keep ownership: execution may have failed after changing backend
+        // state. Detaching the failed handler will reset it and wake waiters.
+        this.clearQueueForHandler(query.handlerId)
         query.reject(error as Error)
-        return
+        continue
       }
 
       this.log(
         `query from handler #${query.handlerId} completed, ${result} bytes`,
       )
-      this.lastHandlerId = query.handlerId
       query.resolve(result)
     }
 
@@ -151,11 +167,34 @@ class QueryQueueManager {
   }
 
   async clearTransactionIfNeeded(handlerId: number): Promise<void> {
-    if (this.db.isInTransaction() && this.lastHandlerId === handlerId) {
-      await this.db.exec('ROLLBACK')
-      this.lastHandlerId = null
-      await this.processQueue()
+    if (this.owner !== handlerId) return
+    try {
+      await this.db.runExclusive(async () => {
+        // The in-flight message may itself have released the backend.
+        if (this.owner !== handlerId) return
+        const rollback = protocol.serialize.query('ROLLBACK')
+        // Sync alone would commit an unfinished implicit write. Roll back
+        // first, then retry if that Query was discarded while awaiting Sync.
+        await this.db.execProtocol(
+          Buffer.concat([rollback, protocol.serialize.sync()]),
+        )
+        if (this.db.isInTransaction()) await this.db.execProtocol(rollback)
+        this.awaitingSync = false
+        this.owner = null
+      })
+    } catch (error) {
+      // Never hand an unknown transaction to another socket.
+      this.cleanupError =
+        error instanceof Error ? error : new Error(String(error))
+      this.log(
+        `could not reset backend after handler #${handlerId}:`,
+        this.cleanupError,
+      )
+      this.owner = null
+      for (const query of this.queue.splice(0)) query.reject(this.cleanupError)
+      return
     }
+    void this.processQueue()
   }
 }
 
@@ -297,7 +336,8 @@ export class PGLiteSocketHandler extends EventTarget {
       return this
     }
 
-    // Clear any pending queries for this handler
+    // Stop accepting buffered messages while waiting for owner cleanup.
+    this.active = false
     this.queryQueue.clearQueueForHandler(this.id)
 
     await this.queryQueue.clearTransactionIfNeeded(this.id)
