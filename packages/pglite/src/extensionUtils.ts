@@ -53,9 +53,7 @@ export async function loadExtensionBundle(
 export async function loadExtensions(
   mod: PostgresMod,
   log: (...args: any[]) => void,
-  sequential: boolean = false,
-): Promise<void[]> {
-  const promises = new Array<Promise<void>>()
+): Promise<void> {
   for (const ext in mod.pg_extensions) {
     let blob
     try {
@@ -66,14 +64,11 @@ export async function loadExtensions(
     }
     if (blob) {
       const bytes = new Uint8Array(await blob.arrayBuffer())
-      const currentExt = loadExtension(mod, ext, bytes, log)
-      if (sequential) await currentExt
-      promises.push(currentExt)
+      await loadExtension(mod, ext, bytes, log)
     } else {
       console.error('Could not get binary data for extension:', ext)
     }
   }
-  return Promise.all(promises)
 }
 
 function loadExtension(
