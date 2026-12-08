@@ -22,9 +22,7 @@ export function parseResults(
   let currentResultSet: Results = { rows: [], fields: [] }
   let affectedRows = 0
 
-  const parsers = options?.parsers
-    ? { ...defaultParsers, ...options.parsers }
-    : defaultParsers
+  const queryParsers = options?.parsers
 
   messages.forEach((message) => {
     switch (message.name) {
@@ -41,22 +39,30 @@ export function parseResults(
         const msg = message as DataRowMessage
         if (options?.rowMode === 'array') {
           currentResultSet.rows.push(
-            msg.fields.map((field, i) =>
-              parseType(field, currentResultSet!.fields[i].dataTypeID, parsers),
-            ),
+            msg.fields.map((field, i) => {
+              const type = currentResultSet!.fields[i].dataTypeID
+              return parseType(
+                field,
+                type,
+                queryParsers?.[type] ? queryParsers : defaultParsers,
+              )
+            }),
           )
         } else {
           // rowMode === "object"
           currentResultSet.rows.push(
             Object.fromEntries(
-              msg.fields.map((field, i) => [
-                currentResultSet!.fields[i].name,
-                parseType(
-                  field,
-                  currentResultSet!.fields[i].dataTypeID,
-                  parsers,
-                ),
-              ]),
+              msg.fields.map((field, i) => {
+                const type = currentResultSet!.fields[i].dataTypeID
+                return [
+                  currentResultSet!.fields[i].name,
+                  parseType(
+                    field,
+                    type,
+                    queryParsers?.[type] ? queryParsers : defaultParsers,
+                  ),
+                ]
+              }),
             ),
           )
         }
