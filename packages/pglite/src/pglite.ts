@@ -699,14 +699,25 @@ export class PGlite
 
       if (extSharedPreloadLibraries.length) {
         const splMatch = conf.match(/^(shared_preload_libraries\s*=\s*)(.*)$/m)
+        // A list of more than one library must be quoted, an unquoted comma is
+        // a syntax error in postgresql.conf.
         if (splMatch) {
-          const existing = splMatch[2].split(',').map((s) => s.trim())
+          const quoted = splMatch[2].match(/^'((?:[^']|'')*)'/)
+          const existing = (
+            quoted ? quoted[1].replace(/''/g, "'") : splMatch[2].split('#')[0]
+          )
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0)
           const merged = [
             ...new Set([...existing, ...extSharedPreloadLibraries]),
           ]
-          conf = conf.replace(splMatch[0], `${splMatch[1]}${merged.join(',')}`)
+          conf = conf.replace(
+            splMatch[0],
+            () => `${splMatch[1]}'${merged.join(',').replace(/'/g, "''")}'`,
+          )
         } else {
-          conf += `\nshared_preload_libraries=${extSharedPreloadLibraries.join(',')}`
+          conf += `\nshared_preload_libraries='${extSharedPreloadLibraries.join(',')}'`
         }
       }
       copyToFS(
