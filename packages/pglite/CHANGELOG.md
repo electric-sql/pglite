@@ -1,5 +1,12 @@
 # @electric-sql/pglite
 
+## 0.6.3
+
+### Patch Changes
+
+- 435541a: Allow loading extensions sequentially
+- 1109eab: Stop copying the instance's parsers for every query with its own `parsers`, so a `Proxy` can supply them
+
 ## 0.6.2
 
 ### Patch Changes
