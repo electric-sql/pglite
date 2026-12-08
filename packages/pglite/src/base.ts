@@ -251,12 +251,33 @@ export abstract class BasePGlite
    * @param params Optional parameters for the query
    * @returns The result of the query
    */
+  protected _cacheGet<T>(
+    _query: string,
+    _params: any[],
+    _options?: QueryOptions,
+  ): Results<T> | undefined {
+    return undefined
+  }
+  protected _cacheAfterQuery<T>(
+    _query: string,
+    _params: any[],
+    res: Results<T>,
+    _options?: QueryOptions,
+  ): Results<T> {
+    return res
+  }
+  protected _cacheOnExec(_query: string): void {}
+
   async #runQuery<T>(
     query: string,
     params: any[] = [],
     options?: QueryOptions,
   ): Promise<Results<T>> {
     return await this._runExclusiveQuery(async () => {
+      const cached = this._cacheGet<T>(query, params, options)
+      if (cached !== undefined) {
+        return cached
+      }
       // We need to parse, bind and execute a query with parameters
       this.#log('runQuery', query, params, options)
       await this._handleBlob(options?.blob)
@@ -326,7 +347,13 @@ export abstract class BasePGlite
         await this.syncToFs()
       }
       const blob = await this._getWrittenBlob()
-      return parseResults(results, this.parsers, options, blob)[0] as Results<T>
+      const res = parseResults(
+        results,
+        this.parsers,
+        options,
+        blob,
+      )[0] as Results<T>
+      return this._cacheAfterQuery(query, params, res, options)
     })
   }
 
@@ -370,6 +397,7 @@ export abstract class BasePGlite
           )),
         )
       }
+      this._cacheOnExec(query)
       this._cleanupBlob()
       if (!this.#inTransaction) {
         await this.syncToFs()
