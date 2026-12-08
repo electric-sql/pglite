@@ -1,4 +1,4 @@
-import { Mutex } from 'async-mutex'
+import { Mutex } from './fastMutex.js'
 import { BasePGlite } from './base.js'
 import {
   copyToFS,
@@ -17,9 +17,18 @@ import type {
   PGliteInterface,
   PGliteInterfaceExtensions,
   PGliteOptions,
+  QueryOptions,
+  Results,
   Transaction,
 } from './interface.js'
 import PostgresModFactory, { type PostgresMod } from './postgresMod.js'
+import {
+  FastQueryCache,
+  TRIGGER_OR_RULE_RE,
+  type FastWireRunner,
+} from './fastEngine.js'
+import { setEvalDisabled } from './rowFactory.js'
+import { releaseLargeWireBuffers } from './wireProtocol.js'
 
 // Importing the source as the built version is not ESM compatible
 import { Parser as ProtocolParser, serialize } from '@electric-sql/pg-protocol'
@@ -40,6 +49,9 @@ import {
 } from './initdb'
 
 import { pglUtils } from '@electric-sql/pglite-utils'
+
+const DDL_EXEC_RE =
+  /\b(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|SET|RESET|DISCARD)\b/i
 
 class CurrentQuery {
   results: BackendMessage[] = []
@@ -91,6 +103,11 @@ export class PGlite
   #closing = false
   #closed = false
   #relaxedDurability = false
+  private _isMemoryFs = false
+  private _fastReady = false
+  private _pendingFsSync = false
+  private _fastCache?: FastQueryCache
+  private _fastRunner: FastWireRunner | null = null
 
   readonly waitReady: Promise<void>
 
@@ -218,6 +235,9 @@ export class PGlite
     if (options?.relaxedDurability !== undefined) {
       this.#relaxedDurability = options.relaxedDurability
     }
+    if (options?.disableEval === true) {
+      setEvalDisabled(true)
+    }
 
     // Save the extensions for later use
     this.#extensions = options.extensions ?? {}
@@ -302,6 +322,7 @@ export class PGlite
       const { dataDir, fsType } = parseDataDir(options.dataDir)
       this.fs = await loadFs(dataDir, fsType)
     }
+    this._isMemoryFs = this.fs.constructor === MemoryFS
 
     const extensionBundlePromises: Record<string, Promise<Blob | null>> = {}
     const extensionInitFns: Array<() => Promise<void>> = []
@@ -669,6 +690,7 @@ export class PGlite
     this.#setPGliteActive()
 
     this.#ready = true
+    this._fastReady = this.debug === 0
 
     if (options.username) {
       await this.exec(`SET ROLE ${options.username};`)
@@ -864,6 +886,7 @@ export class PGlite
    * @returns A promise that resolves when the database is closed
    */
   async close() {
+    this._flushTopPipeline()
     // make sure the initialization has finished by awaiting ready
     // do not acquire the mutex, since init might need it
     await this._checkReady()
@@ -875,8 +898,12 @@ export class PGlite
       await this.#queryMutex.runExclusive(async () => {
         await this._checkReady() // a concurrent close() may have run first
         this.#closing = true
+        this._fastReady = false
       })
     })
+    this._fastCache?.invalidateAll(false)
+    this._fastCache = undefined
+    releaseLargeWireBuffers()
 
     // Close all extensions
     for (const closeFn of this.#extensionsClose) {
@@ -1228,6 +1255,7 @@ export class PGlite
    * run after every query to ensure that the filesystem is synced.
    */
   async syncToFs() {
+    if (this._isMemoryFs) return
     if (this.#fsSyncScheduled) {
       // A sync has been requested but has not started yet, so it will also
       // persist this caller's writes. Wait for it rather than resolving early.
@@ -1366,10 +1394,159 @@ export class PGlite
    * loaded copy may jump ahead by up to 32 values.
    * @returns The tarball as a File object where available, and fallback to a Blob
    */
+  private _ensureFastCache(): FastQueryCache {
+    if (!this._fastCache) {
+      this._fastRunner = {
+        runWireSync: (msg, onData) => this._runWireSyncDirect(msg, onData),
+        serializers: this.serializers,
+        parsers: this.parsers,
+        onNotification: (channel, payload) => {
+          const listeners = this.#notifyListeners.get(channel)
+          if (listeners) {
+            listeners.forEach((cb) => queueMicrotask(() => cb(payload)))
+          }
+          this.#globalNotifyListeners.forEach((cb) =>
+            queueMicrotask(() => cb(channel, payload)),
+          )
+        },
+        onWrite: () => {
+          if (!this._isMemoryFs) this._pendingFsSync = true
+        },
+        onDDL: () => {
+          if (!this._isMemoryFs) this._pendingFsSync = true
+        },
+      }
+      this._fastCache = new FastQueryCache(this._fastRunner)
+    }
+    return this._fastCache
+  }
+
+  private _runWireSyncDirect(
+    message: Uint8Array,
+    onData: (bytes: Uint8Array) => number,
+  ): void {
+    const mod = this.mod!
+    this.#readOffset = 0
+    this.#writeOffset = 0
+    this.#outputData = message
+    const prevOnData = this.#onData
+    this.#onData = onData
+    try {
+      while (
+        this.#readOffset < message.length ||
+        mod._pq_buffer_remaining_data() > 0
+      ) {
+        let sp: number
+        try {
+          sp = mod.stackSave()
+          mod._PostgresMainLoopOnce()
+        } catch (e: any) {
+          mod.stackRestore(sp!)
+          if (e.status === this.POSTGRES_MAIN_LONGJMP) {
+            mod._PostgresMainLongJmp()
+          }
+        }
+      }
+    } finally {
+      mod._PostgresSendReadyForQueryIfNecessary()
+      mod._pgl_pq_flush()
+      this.#outputData = []
+      this.#onData = prevOnData
+    }
+  }
+
+  protected override _onArrayTypesRefreshed(): void {
+    if (this._fastRunner) {
+      this._fastRunner.serializers = this.serializers
+      this._fastRunner.parsers = this.parsers
+    }
+    if (this._fastCache) {
+      this._fastCache.collector.parsers = this.parsers
+      this._fastCache.invalidateAll(true)
+    }
+  }
+
+  protected override _isReadySync(): boolean {
+    return this.#ready && !this.#closing && !this.#closed
+  }
+
+  protected override _canRunFast(options?: QueryOptions): boolean {
+    if (!this._fastReady) return false
+    if (
+      options &&
+      (options.blob ||
+        options.paramTypes ||
+        options.parsers ||
+        options.serializers ||
+        options.onNotice)
+    ) {
+      return false
+    }
+    return true
+  }
+
+  protected override _tryLockTxAndQuerySync(): boolean {
+    if (!this.#transactionMutex._tryLockSync()) return false
+    if (!this.#queryMutex._tryLockSync()) {
+      this.#transactionMutex._unlockSync()
+      return false
+    }
+    return true
+  }
+
+  protected override _unlockTxAndQuerySync(): void {
+    this.#queryMutex._unlockSync()
+    this.#transactionMutex._unlockSync()
+  }
+
+  protected override _tryLockQuerySync(): boolean {
+    return this.#queryMutex._tryLockSync()
+  }
+
+  protected override _unlockQuerySync(): void {
+    this.#queryMutex._unlockSync()
+  }
+
+  protected override _afterFastWriteSync(): Promise<void> | null {
+    if (this._isMemoryFs || !this._pendingFsSync) return null
+    this._pendingFsSync = false
+    return this.syncToFs()
+  }
+
+  protected override _runFastQuerySync<T>(
+    query: string,
+    params: any[],
+    options: QueryOptions | undefined,
+    inTransaction: boolean,
+  ): Results<T> {
+    return this._ensureFastCache().execute<T>(
+      query,
+      params,
+      options,
+      inTransaction,
+    )
+  }
+
+  protected override _runFastPipelineSync(
+    entries: Array<{ sql: string; params: any[]; options?: QueryOptions }>,
+  ): Array<{ ok: true; res: Results<any> } | { ok: false; err: any }> {
+    return this._ensureFastCache().executePipeline(entries)
+  }
+
+  protected override _onExecComplete(sql: string): void {
+    if (TRIGGER_OR_RULE_RE.test(sql)) {
+      this._fastCache?.disableCoalesce()
+    }
+    if (DDL_EXEC_RE.test(sql)) {
+      this._fastCache?.invalidateAll(false)
+    }
+  }
+
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
     doCheckpoint = true,
   ): Promise<File | Blob> {
+    this._flushTopPipeline()
     const data = await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
       if (doCheckpoint) await this.#doCheckpoint()
@@ -1429,6 +1606,7 @@ export class PGlite
    * ahead by up to 32 values.
    */
   async clone(doCheckpoint = true): Promise<PGliteInterface> {
+    this._flushTopPipeline()
     // hold the query mutex so that no write lands between checkpoint and copy
     return await this.#queryMutex.runExclusive(async () => {
       await this._checkReady()

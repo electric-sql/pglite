@@ -29,6 +29,41 @@ import {
 } from '@electric-sql/pg-protocol/messages'
 import { makePGliteError, TransactionAbortedError } from './errors.js'
 
+const EXECUTE_RE = /^\s*EXECUTE\b/i
+function isFastQueryEligible(query: string): boolean {
+  return !query.includes('/dev/blob') && !EXECUTE_RE.test(query)
+}
+
+function wrapPgErr(
+  e: any,
+  query: string,
+  params?: any[],
+  options?: QueryOptions,
+) {
+  return e instanceof DatabaseError
+    ? makePGliteError({ e, options, params, query })
+    : e
+}
+
+function settleOutcomes(
+  batch: QueuedPipeItem[],
+  outcomes: Array<{ ok: true; res: Results<any> } | { ok: false; err: any }>,
+): void {
+  for (let i = 0; i < batch.length; i++) {
+    const o = outcomes[i]
+    const it = batch[i]
+    if (o.ok) it.resolve(o.res)
+    else it.reject(wrapPgErr(o.err, it.sql, it.params))
+  }
+}
+
+interface QueuedPipeItem {
+  sql: string
+  params: any[]
+  resolve: (res: any) => void
+  reject: (err: any) => void
+}
+
 export abstract class BasePGlite
   implements Pick<PGliteInterface, 'query' | 'sql' | 'exec' | 'transaction'>
 {
@@ -41,6 +76,89 @@ export abstract class BasePGlite
 
   // # Private properties:
   #inTransaction = false
+  private _pipeQ: QueuedPipeItem[] = []
+  private _pipeSched = false
+
+  protected _flushTopPipeline(): void {
+    if (this._pipeQ.length === 0) return
+    const batch = this._pipeQ
+    this._pipeQ = []
+    this._pipeSched = false
+    if (
+      !this.#inTransaction &&
+      this._canRunFast(undefined) &&
+      this._tryLockTxAndQuerySync()
+    ) {
+      try {
+        if (batch.length === 1) {
+          const it = batch[0]
+          try {
+            const res = this._runFastQuerySync(
+              it.sql,
+              it.params,
+              undefined,
+              false,
+            )
+            const syncP = this._afterFastWriteSync()
+            if (syncP) syncP.then(() => it.resolve(res), it.reject)
+            else it.resolve(res)
+          } catch (e) {
+            it.reject(wrapPgErr(e, it.sql, it.params))
+          }
+        } else {
+          const outcomes = this._runFastPipelineSync(batch)
+          const syncP = this._afterFastWriteSync()
+          if (syncP)
+            syncP.then(
+              () => settleOutcomes(batch, outcomes),
+              (err) => {
+                for (const it of batch) it.reject(err)
+              },
+            )
+          else settleOutcomes(batch, outcomes)
+        }
+      } finally {
+        this._unlockTxAndQuerySync()
+      }
+      return
+    }
+    for (const it of batch) {
+      this._queryAsync(it.sql, it.params, undefined).then(it.resolve, it.reject)
+    }
+  }
+
+  protected _isReadySync(): boolean {
+    return false
+  }
+  protected _canRunFast(_options?: QueryOptions): boolean {
+    return false
+  }
+  protected _tryLockTxAndQuerySync(): boolean {
+    return false
+  }
+  protected _unlockTxAndQuerySync(): void {}
+  protected _tryLockQuerySync(): boolean {
+    return false
+  }
+  protected _unlockQuerySync(): void {}
+  protected _runFastQuerySync<T>(
+    _query: string,
+    _params: any[],
+    _options: QueryOptions | undefined,
+    _inTransaction: boolean,
+  ): Results<T> {
+    throw new Error('Fast query not supported')
+  }
+  protected _runFastPipelineSync(
+    _entries: Array<{ sql: string; params: any[]; options?: QueryOptions }>,
+  ): Array<{ ok: true; res: Results<any> } | { ok: false; err: any }> {
+    throw new Error('Fast pipeline not supported')
+  }
+  protected _afterFastWriteSync(): Promise<void> | null {
+    return null
+  }
+  protected _onExecComplete(_sql: string): void {}
+  protected _onArrayTypesRefreshed(): void {}
 
   // # Abstract methods:
 
@@ -160,6 +278,7 @@ export abstract class BasePGlite
       this.parsers[type.typarray] = (x) =>
         arrayParser(x, this.parsers[type.oid], type.typarray)
     }
+    this._onArrayTypesRefreshed()
   }
 
   async #execProtocolNoSync(
@@ -189,74 +308,153 @@ export abstract class BasePGlite
    * @param params Optional parameters for the query
    * @returns The result of the query
    */
-  async query<T>(
+  query<T>(
     query: string,
     params?: any[],
     options?: QueryOptions,
   ): Promise<Results<T>> {
-    await this._checkReady()
-    // We wrap the public query method in the transaction mutex to ensure that
-    // only one query can be executed at a time and not concurrently with a
-    // transaction.
-    return await this._runExclusiveTransaction(async () => {
-      return await this.#runQuery<T>(query, params, options)
-    })
+    if (
+      !this.#inTransaction &&
+      !options &&
+      isFastQueryEligible(query) &&
+      this._canRunFast(undefined)
+    ) {
+      return new Promise<Results<T>>((resolve, reject) => {
+        this._pipeQ.push({ sql: query, params: params ?? [], resolve, reject })
+        if (!this._pipeSched) {
+          this._pipeSched = true
+          queueMicrotask(() => this._flushTopPipeline())
+        }
+      })
+    }
+    this._flushTopPipeline()
+    if (
+      !this.#inTransaction &&
+      isFastQueryEligible(query) &&
+      this._canRunFast(options) &&
+      this._tryLockTxAndQuerySync()
+    ) {
+      try {
+        const res = this._runFastQuerySync<T>(
+          query,
+          params ?? [],
+          options,
+          false,
+        )
+        const syncP = this._afterFastWriteSync()
+        return syncP ? syncP.then(() => res) : Promise.resolve(res)
+      } catch (e) {
+        return Promise.reject(wrapPgErr(e, query, params, options))
+      } finally {
+        this._unlockTxAndQuerySync()
+      }
+    }
+    return this._queryAsync<T>(query, params, options)
   }
 
-  /**
-   * Execute a single SQL statement like with {@link PGlite.query}, but with a
-   * templated statement where template values will be treated as parameters.
-   *
-   * You can use helpers from `/template` to further format the query with
-   * identifiers, raw SQL, and nested statements.
-   *
-   * This uses the "Extended Query" postgres wire protocol message.
-   *
-   * @param query The query to execute with parameters as template values
-   * @returns The result of the query
-   *
-   * @example
-   * ```ts
-   * const results = await db.sql`SELECT * FROM ${identifier`foo`} WHERE id = ${id}`
-   * ```
-   */
-  async sql<T>(
+  private _queryAsync<T>(
+    query: string,
+    params?: any[],
+    options?: QueryOptions,
+  ): Promise<Results<T>> {
+    if (this._isReadySync()) {
+      return this._runExclusiveTransaction(() =>
+        this.#runQuery<T>(query, params, options),
+      )
+    }
+    return this._checkReady().then(() =>
+      this._runExclusiveTransaction(() =>
+        this.#runQuery<T>(query, params, options),
+      ),
+    )
+  }
+
+  sql<T>(
     sqlStrings: TemplateStringsArray,
     ...params: any[]
   ): Promise<Results<T>> {
+    this._flushTopPipeline()
     const { query, params: actualParams } = queryTemplate(sqlStrings, ...params)
-    return await this.query(query, actualParams)
+    if (
+      !this.#inTransaction &&
+      isFastQueryEligible(query) &&
+      this._canRunFast(undefined) &&
+      this._tryLockTxAndQuerySync()
+    ) {
+      try {
+        const res = this._runFastQuerySync<T>(
+          query,
+          actualParams,
+          undefined,
+          false,
+        )
+        const syncP = this._afterFastWriteSync()
+        return syncP ? syncP.then(() => res) : Promise.resolve(res)
+      } catch (e) {
+        return Promise.reject(wrapPgErr(e, query, actualParams))
+      } finally {
+        this._unlockTxAndQuerySync()
+      }
+    }
+    return this._queryAsync<T>(query, actualParams)
   }
 
-  /**
-   * Execute a SQL query, this can have multiple statements.
-   * This uses the "Simple Query" postgres wire protocol message.
-   * @param query The query to execute
-   * @returns The result of the query
-   */
-  async exec(query: string, options?: QueryOptions): Promise<Array<Results>> {
-    await this._checkReady()
-    // We wrap the public exec method in the transaction mutex to ensure that
-    // only one query can be executed at a time and not concurrently with a
-    // transaction.
-    return await this._runExclusiveTransaction(async () => {
-      return await this.#runExec(query, options)
-    })
+  exec(query: string, options?: QueryOptions): Promise<Array<Results>> {
+    this._flushTopPipeline()
+    if (this._isReadySync()) {
+      return this._runExclusiveTransaction(() =>
+        this.#runExec(query, options),
+      ).then((res) => {
+        this._onExecComplete(query)
+        return res
+      })
+    }
+    return this._checkReady().then(() =>
+      this._runExclusiveTransaction(() => this.#runExec(query, options)).then(
+        (res) => {
+          this._onExecComplete(query)
+          return res
+        },
+      ),
+    )
   }
 
-  /**
-   * Internal method to execute a query
-   * Not protected by the transaction mutex, so it can be used inside a transaction
-   * @param query The query to execute
-   * @param params Optional parameters for the query
-   * @returns The result of the query
-   */
   async #runQuery<T>(
     query: string,
     params: any[] = [],
     options?: QueryOptions,
   ): Promise<Results<T>> {
+    if (
+      isFastQueryEligible(query) &&
+      this._canRunFast(options) &&
+      this._tryLockQuerySync()
+    ) {
+      try {
+        return this._runFastQuerySync<T>(
+          query,
+          params,
+          options,
+          this.#inTransaction,
+        )
+      } catch (e) {
+        throw wrapPgErr(e, query, params, options)
+      } finally {
+        this._unlockQuerySync()
+      }
+    }
     return await this._runExclusiveQuery(async () => {
+      if (isFastQueryEligible(query) && this._canRunFast(options)) {
+        try {
+          return this._runFastQuerySync<T>(
+            query,
+            params,
+            options,
+            this.#inTransaction,
+          )
+        } catch (e) {
+          throw wrapPgErr(e, query, params, options)
+        }
+      }
       // We need to parse, bind and execute a query with parameters
       this.#log('runQuery', query, params, options)
       await this._handleBlob(options?.blob)
@@ -370,6 +568,9 @@ export abstract class BasePGlite
           )),
         )
       }
+      if (this.#inTransaction) {
+        this._onExecComplete(query)
+      }
       this._cleanupBlob()
       if (!this.#inTransaction) {
         await this.syncToFs()
@@ -393,6 +594,7 @@ export abstract class BasePGlite
     query: string,
     options?: QueryOptions,
   ): Promise<DescribeQueryResult> {
+    this._flushTopPipeline()
     await this._checkReady()
     return await this._runExclusiveTransaction(() =>
       this._runExclusiveQuery(() => this.#runDescribeQuery(query, options)),
@@ -462,6 +664,7 @@ export abstract class BasePGlite
    * @returns The result of the transaction
    */
   async transaction<T>(callback: (tx: Transaction) => Promise<T>): Promise<T> {
+    this._flushTopPipeline()
     await this._checkReady()
     return await this._runExclusiveTransaction(async () => {
       await this.#runExec('BEGIN')
