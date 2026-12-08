@@ -80,7 +80,7 @@
     "eslint-plugin-react-hooks": "^4.6.2",
     "eslint-plugin-react-refresh": "^0.4.12",
     "terser": "^5.34.1",
-    "vite": "^5.4.8",
+    "vite": "^6.4.5",
     "vite-plugin-dts": "^4.2.3",
     "vite-plugin-libcss": "^1.1.1"
   }
