@@ -1,5 +1,14 @@
 # @electric-sql/pglite-repl
 
+## 0.5.3
+
+### Patch Changes
+
+- Updated dependencies [435541a]
+- Updated dependencies [1109eab]
+  - @electric-sql/pglite@0.6.3
+  - @electric-sql/pglite-react@0.5.3
+
 ## 0.5.2
 
 ### Patch Changes

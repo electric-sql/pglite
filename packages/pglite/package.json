@@ -1,6 +1,6 @@
 {
   "name": "@electric-sql/pglite",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": false,
   "publishConfig": {
     "access": "public"

@@ -1,5 +1,13 @@
 # @electric-sql/pglite-postgis
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [435541a]
+- Updated dependencies [1109eab]
+  - @electric-sql/pglite@0.6.3
+
 ## 0.3.2
 
 ### Patch Changes
