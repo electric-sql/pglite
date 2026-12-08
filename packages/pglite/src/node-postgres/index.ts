@@ -50,7 +50,7 @@ export function createPgConfig<TExtensions extends Extensions = Extensions>(
         }
       : (pgliteOrDataDirOrPGliteOptions ?? options ?? {})
 
-  const pglite = new PGlite(resolvedOpts)
+  const pglite = new PGlite({ ...resolvedOpts, sharedHost: false })
   return new PGlitePgConfig({ pglite })
 }
 

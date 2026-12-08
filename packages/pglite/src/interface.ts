@@ -98,6 +98,7 @@ export interface PGliteOptions<TExtensions extends Extensions = Extensions> {
   pgDataProxyFs?: PgDataProxyFs
   debug?: DebugLevel
   relaxedDurability?: boolean
+  sharedHost?: boolean
   extensions?: TExtensions
   loadDataDir?: Blob | File
   icuDataDir?: Blob | File
