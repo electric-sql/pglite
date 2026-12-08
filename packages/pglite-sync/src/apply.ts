@@ -353,12 +353,47 @@ export async function applyMessagesToTableWithCopy({
   // Get column names from the first message
   const columns = Object.keys(data[0])
 
+  // The Electric client delivers json and array values already parsed, so they
+  // have to be serialized back to their Postgres text representation
+  const columnTypes = new Map(
+    (
+      await pg.query<{
+        column_name: string
+        udt_name: string
+        data_type: string
+      }>(
+        `
+          SELECT column_name, udt_name, data_type
+          FROM information_schema.columns
+          WHERE table_name = $1 AND table_schema = $2
+        `,
+        [table, schema],
+      )
+    ).rows.map((x) => [
+      x.column_name,
+      {
+        isArray: x.data_type === 'ARRAY',
+        isJson: /^_?jsonb?$/.test(x.udt_name),
+      },
+    ]),
+  )
+
   // Create CSV data
   const csvData = data
     .map((message) => {
       return columns
         .map((column) => {
-          const value = message[column]
+          let value = message[column]
+          const type = columnTypes.get(column)
+          if (value !== null) {
+            if (type?.isArray) {
+              if (Array.isArray(value)) {
+                value = toArrayLiteral(value, type.isJson)
+              }
+            } else if (type?.isJson) {
+              value = JSON.stringify(value)
+            }
+          }
           // Escape double quotes and wrap in quotes if necessary
           if (
             typeof value === 'string' &&
@@ -387,6 +422,16 @@ export async function applyMessagesToTableWithCopy({
   )
 
   if (debug) console.log(`Inserted ${messages.length} rows using COPY`)
+}
+
+function toArrayLiteral(values: any[], isJson: boolean): string {
+  const elements = values.map((value) => {
+    if (value === null) return 'NULL'
+    if (Array.isArray(value)) return toArrayLiteral(value, isJson)
+    const text = isJson ? JSON.stringify(value) : String(value)
+    return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+  })
+  return `{${elements.join(',')}}`
 }
 
 function doMapColumns(
