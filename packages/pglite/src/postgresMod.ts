@@ -80,6 +80,7 @@ export interface PostgresMod
   _IsTransactionBlock: () => number
   _pgl_setPGliteActive: (newValue: number) => number
   _pgl_setPGliteSingleMode: (newValue: number) => number
+  _pgl_init_tls: () => void
   _pgl_threw_addr: () => number
   _pgl_threw_value_addr: () => number
   // the addresses extensions import from the main module, by symbol
@@ -115,6 +116,9 @@ type PostgresFactory<T extends PostgresMod = PostgresMod> = (
  * initialized, before any extension is loaded.
  */
 export function fixLongjmpStateForExtensions(mod: PostgresMod) {
+  // first give the process thread-local storage of its own: without it
+  // these variables are at the same address in every process
+  mod._pgl_init_tls()
   if (!mod.GOT) return
   for (const [sym, addr] of [
     ['__THREW__', mod._pgl_threw_addr()],

@@ -145,10 +145,6 @@ export class WorkerPostmaster implements AsyncDisposable {
     // would need a file table shared between the workers.)
     '-c',
     'dynamic_shared_memory_type=sysv',
-    '-c',
-    'max_parallel_workers_per_gather=0',
-    '-c',
-    'max_parallel_maintenance_workers=0',
   ]
 
   readonly dataDir: string

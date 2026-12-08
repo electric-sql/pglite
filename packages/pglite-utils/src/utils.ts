@@ -36,10 +36,15 @@ function G(value: number, mutable: boolean): WebAssembly.Global {
  * moved by the caller once resolved (see getPostgresMod in pglite.ts).
  */
 function shiftImports(imports: any, delta: number): WebAssembly.Imports {
+  // The stack pointer is moved in place and not replaced: the glue hands
+  // this same global to every extension (side module) it loads later. With
+  // a copy here, the extensions kept the original one and ran their stack
+  // at the address the glue had planned, which is in the memory shared by
+  // all processes.
+  imports.env.__stack_pointer.value += delta
   const env = {
     ...imports.env,
     __memory_base: G(imports.env.__memory_base.value + delta, false),
-    __stack_pointer: G(imports.env.__stack_pointer.value + delta, true),
   }
   return { ...imports, env }
 }

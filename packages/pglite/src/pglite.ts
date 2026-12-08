@@ -1250,6 +1250,7 @@ export class PGlite
     // set the socket send callback
     this.#pglite_socket_send = mod.addFunction(
       (_fd: number, ptr: number, length: number, _flags: number) => {
+        ptr >>>= 0 // a pointer from wasm, see OS.MEMORY_SIZE
         let bytes
         try {
           bytes = this.mod!.HEAPU8.subarray(ptr, ptr + length)
@@ -1298,6 +1299,7 @@ export class PGlite
     // set the socket recv callback
     this.#pglite_socket_recv = mod.addFunction(
       (_fd: number, ptr: number, max_length: number, _flags: number) => {
+        ptr >>>= 0
         // copy current data to wasm buffer
         let length = this.#outputData.length - this.#readOffset
         if (length > max_length) {

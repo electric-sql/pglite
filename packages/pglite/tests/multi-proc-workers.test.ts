@@ -220,6 +220,95 @@ describe('multi-process in workers', () => {
     await b.close()
     await c.close()
   })
+
+  // A parallel query: the backend (the leader) asks the postmaster for
+  // background workers, each one a process in a worker of its own. They scan
+  // the table together and hand their rows to the leader through a dynamic
+  // shared memory segment (the Gather node).
+  it('runs a parallel query with gather workers', async () => {
+    const db = await postmaster.createSession()
+    await db.exec(`
+      CREATE TABLE gather_t AS
+        SELECT g AS id, g % 10 AS k, md5(g::text) AS t
+        FROM generate_series(1, 200000) g;
+      ANALYZE gather_t;
+    `)
+    // make the planner choose a parallel plan for a table of this size
+    await db.exec(`
+      SET max_parallel_workers_per_gather = 2;
+      SET parallel_setup_cost = 0;
+      SET parallel_tuple_cost = 0;
+      SET min_parallel_table_scan_size = 0;
+    `)
+
+    // Heavy for every row (a hash of 1600 characters), so that the query
+    // lasts much longer than it takes to start the workers: here is where
+    // several processes pay off.
+    const sql = `SELECT k, count(*)::int AS n,
+                        sum(length(md5(repeat(t, 50))))::int AS len
+                 FROM gather_t GROUP BY k ORDER BY k`
+
+    // the plan has a Gather node, and the workers it planned were launched
+    const explained = await db.query<{ 'QUERY PLAN': any }>(
+      `EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON, COSTS OFF, TIMING OFF) ${sql}`,
+    )
+    const gathers: any[] = []
+    const scans: any[] = []
+    const collect = (node: any) => {
+      if (String(node['Node Type']).startsWith('Gather')) gathers.push(node)
+      if (node['Node Type'] === 'Seq Scan') scans.push(node)
+      for (const child of node.Plans ?? []) collect(child)
+    }
+    collect(explained.rows[0]['QUERY PLAN'][0].Plan)
+    expect(gathers).toHaveLength(1)
+    expect(gathers[0]['Workers Planned']).toBe(2)
+    expect(gathers[0]['Workers Launched']).toBe(2)
+
+    // the scan was shared: each worker read part of the table itself
+    expect(scans).toHaveLength(1)
+    expect(scans[0]['Parallel Aware']).toBe(true)
+    const perWorker: number[] = scans[0].Workers.map(
+      (w: any) => w['Actual Rows'] * w['Actual Loops'],
+    )
+    expect(perWorker).toHaveLength(2)
+    for (const rows of perWorker) expect(rows).toBeGreaterThan(0)
+
+    // The same query with and without workers: the same result, sooner
+    // with workers.
+    const timed = async (workers: number) => {
+      await db.exec(`SET max_parallel_workers_per_gather = ${workers}`)
+      const start = performance.now()
+      const res = await db.query(sql)
+      return { rows: res.rows, ms: performance.now() - start }
+    }
+    const serial = await timed(0)
+    const parallel = await timed(2)
+    expect(parallel.rows).toHaveLength(10)
+    expect(parallel.rows).toEqual(serial.rows)
+    console.log(
+      `gather: ${serial.ms.toFixed(0)} ms without workers, ` +
+        `${parallel.ms.toFixed(0)} ms with 2 workers`,
+    )
+    expect(parallel.ms).toBeLessThan(serial.ms)
+
+    // an error raised in a worker reaches the leader, and the session
+    // stays usable
+    await db.exec(`
+      SET max_parallel_workers_per_gather = 2;
+      SET debug_parallel_query = on;
+    `)
+    await expect(
+      db.query('SELECT 1 / (id - 5) FROM gather_t WHERE id < 10'),
+    ).rejects.toThrow('division by zero')
+    await db.exec('SET debug_parallel_query = off')
+    const after = await db.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM gather_t',
+    )
+    expect(after.rows[0].n).toBe(200000)
+
+    await db.exec('DROP TABLE gather_t')
+    await db.close()
+  }, 60_000)
 })
 
 describe('multi-process in workers, restart', () => {

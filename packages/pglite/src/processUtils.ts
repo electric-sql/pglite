@@ -517,7 +517,12 @@ export class OS implements ProcessOS {
    * A process cannot grow its heap out of its own part (see pglitec_heap.c).
    */
   static readonly PAGE_SIZE = 65536
-  static readonly MEMORY_SIZE = 2048 * 1024 * 1024
+  // 4 GB, the most a 32-bit WebAssembly memory can have, less one page: at
+  // exactly 4 GB a size or an end address no longer fits in 32 bits (the
+  // Emscripten glue stops one page short for the same reason).
+  // Addresses above 2 GB are negative when wasm hands them to JS as an i32:
+  // code receiving a pointer from wasm must make it unsigned (ptr >>> 0).
+  static readonly MEMORY_SIZE = 4096 * 1024 * 1024 - OS.PAGE_SIZE
   static readonly PCB_BASE = OS.PAGE_SIZE
   static readonly SHARED_BASE = 2 * OS.PAGE_SIZE
   static readonly PROCESS_BASE = 256 * 1024 * 1024
@@ -846,7 +851,7 @@ export class OS implements ProcessOS {
         }
         return 0
       case OS.IPC_STAT: {
-        const view = new DataView(proc.Module.HEAPU8.buffer, statPtr, 16)
+        const view = new DataView(proc.Module.HEAPU8.buffer, statPtr >>> 0, 16)
         view.setUint32(0, seg.size, true)
         view.setInt32(4, seg.key, true)
         view.setUint32(8, this.#shmNattch(seg), true)
@@ -897,7 +902,7 @@ export class OS implements ProcessOS {
 
     const entry = proc.exitedChildren.splice(idx, 1)[0]
     if (statusPtr !== 0) {
-      proc.Module.HEAP32[statusPtr >> 2] = entry.exitStatus
+      proc.Module.HEAP32[statusPtr >>> 2] = entry.exitStatus
     }
     this.#log(
       `waitpid returning pid=${entry.pid} status=0x${entry.exitStatus.toString(16)}`,

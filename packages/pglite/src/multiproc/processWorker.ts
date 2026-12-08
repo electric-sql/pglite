@@ -276,6 +276,7 @@ function clientBytesAvailable(): boolean {
  * message from the client or from the OS wake it up.
  */
 function poll(fdsPtr: number, nfds: number, timeout: number): number {
+  fdsPtr >>>= 0 // a pointer from wasm, see OS.MEMORY_SIZE
   const mod = proc.Module as any
   const deadline = timeout < 0 ? Infinity : performance.now() + timeout
   const deathFd = isPostmaster ? -1 : mod._hlp_get_postmaster_death_fd()
@@ -299,8 +300,8 @@ function poll(fdsPtr: number, nfds: number, timeout: number): number {
     let waitingForClient = false
     for (let i = 0; i < nfds; i++) {
       const at = fdsPtr + i * POLLFD_SIZE
-      const fd = fd32[at >> 2]
-      const events = ev16[(at + 4) >> 1]
+      const fd = fd32[at >>> 2]
+      const events = ev16[(at + 4) >>> 1]
       let revents = 0
       if (fd >= 0 && fd === deathFd) {
         // never ready
@@ -315,14 +316,14 @@ function poll(fdsPtr: number, nfds: number, timeout: number): number {
         continue
       }
       foreign.push({ at, fd, revents })
-      fd32[at >> 2] = -1 // poll() skips negative descriptors
+      fd32[at >>> 2] = -1 // poll() skips negative descriptors
     }
 
     let ready = mod._hlp_poll_now(fdsPtr, nfds)
 
     for (const f of foreign) {
-      fd32[f.at >> 2] = f.fd
-      ev16[(f.at + 6) >> 1] = f.revents
+      fd32[f.at >>> 2] = f.fd
+      ev16[(f.at + 6) >>> 1] = f.revents
       if (f.revents) ready++
     }
     if (ready !== 0) {
@@ -348,6 +349,7 @@ function poll(fdsPtr: number, nfds: number, timeout: number): number {
 
 /** recv() on the client socket of a backend. Never waits: poll() does. */
 function recv(_fd: number, ptr: number, maxLength: number, _flags: number) {
+  ptr >>>= 0
   drainPorts()
   if (!clientBytesAvailable()) {
     // 0: end of file, the client closed the connection
@@ -374,6 +376,7 @@ function recv(_fd: number, ptr: number, maxLength: number, _flags: number) {
 
 /** send() on the client socket of a backend */
 function send(_fd: number, ptr: number, length: number, _flags: number) {
+  ptr >>>= 0
   const data = proc.Module.HEAPU8.slice(ptr, ptr + length)
   clientPort?.postMessage({ type: 'data', data } satisfies ClientMessage)
   return length
