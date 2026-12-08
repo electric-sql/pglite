@@ -192,7 +192,6 @@
     "pg": "^8.14.0",
     "pg-cursor": "^2.22.1",
     "playwright": "^1.64.0",
-    "tinytar": "^0.1.0",
     "vitest": "^2.1.2"
   },
   "browser": {

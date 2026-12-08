@@ -2,18 +2,53 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import tinytar from 'tinytar/index.js'
 import { PGlite } from '../dist/index.js'
 import { BaseFilesystem, ERRNO_CODES, type FsStats } from '../dist/fs/base.js'
-
-const { tar, untar } = tinytar
+import { untarBytes } from '../src/fs/tarUtils.js'
 
 const tarballTime = new Date('2020-01-02T03:04:05Z')
 
 async function modifyTimeOf(pg: PGlite, name: string) {
   const dump = await pg.dumpDataDir('none')
-  const files = untar(new Uint8Array(await dump.arrayBuffer()))
-  return files.find((file) => file.name === name)?.modifyTime
+  const entry = untarBytes(new Uint8Array(await dump.arrayBuffer())).find(
+    (file) => file.name === name,
+  )
+  return entry ? new Date(entry.mtimeSec * 1000) : undefined
+}
+
+function setAllTarMtimes(tarBytes: Uint8Array, date: Date): Uint8Array {
+  const out = tarBytes.slice()
+  const mtimeStr =
+    Math.floor(date.getTime() / 1000)
+      .toString(8)
+      .padStart(11, '0') + '\0'
+  for (let pos = 0; pos + 512 <= out.length; ) {
+    let allZero = true
+    for (let i = 0; i < 512; i++) {
+      if (out[pos + i] !== 0) {
+        allZero = false
+        break
+      }
+    }
+    if (allZero) break
+    let size = 0
+    for (let i = pos + 124; i < pos + 136; i++) {
+      const c = out[i]
+      if (c === 0 || c === 32) {
+        if (size > 0) break
+      } else if (c >= 48 && c <= 55) {
+        size = size * 8 + (c - 48)
+      }
+    }
+    for (let i = 0; i < 12; i++) out[pos + 136 + i] = mtimeStr.charCodeAt(i)
+    out.fill(32, pos + 148, pos + 156)
+    let sum = 0
+    for (let i = 0; i < 512; i++) sum += out[pos + i]
+    const sumStr = sum.toString(8).padStart(6, '0') + '\0 '
+    for (let i = 0; i < 8; i++) out[pos + 148 + i] = sumStr.charCodeAt(i)
+    pos += 512 + Math.ceil(size / 512) * 512
+  }
+  return out
 }
 
 async function inTempDir(run: (dir: string) => Promise<void>) {
@@ -152,9 +187,8 @@ describe('file modification times', () => {
     const pg = await PGlite.create()
     const dump = await pg.dumpDataDir('none')
     await pg.close()
-    const files = untar(new Uint8Array(await dump.arrayBuffer()))
     dataDirAtTarballTime = new Blob([
-      tar(files.map((file) => ({ ...file, modifyTime: tarballTime }))),
+      setAllTarMtimes(new Uint8Array(await dump.arrayBuffer()), tarballTime),
     ])
   })
 

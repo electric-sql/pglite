@@ -1,4 +1,4 @@
-import tinyTar from 'tinytar'
+import { untarBytes } from './fs/tarUtils.js'
 import type { PostgresMod } from './postgresMod.js'
 import { pglUtils } from '@electric-sql/pglite-utils'
 
@@ -79,10 +79,10 @@ function loadExtension(
 ): Promise<void> {
   let soPreload = new Promise<void>((resolve) => resolve())
   // sort is a hack to make PostGIS work. we need to preload postgis-3.so BEFORE postgis_topology-3.so
-  const data = tinyTar
-    .untar(bytes)
-    .sort((a, b) => (a.name > b.name ? 1 : a.name < b.name ? -1 : 0))
-  data.forEach((entry: tinyTar.TarFile) => {
+  const data = untarBytes(bytes).sort((a, b) =>
+    a.name > b.name ? 1 : a.name < b.name ? -1 : 0,
+  )
+  data.forEach((entry) => {
     if (entry.name.endsWith('/')) {
       const dirPath = `${mod.WASM_PREFIX}/${entry.name}`
       mod.FS.mkdirTree(dirPath)
