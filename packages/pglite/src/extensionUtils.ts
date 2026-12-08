@@ -53,7 +53,7 @@ export async function loadExtensionBundle(
 export async function loadExtensions(
   mod: PostgresMod,
   log: (...args: any[]) => void,
-  sequential: boolean = false
+  sequential: boolean = false,
 ): Promise<void[]> {
   const promises = new Array<Promise<void>>()
   for (const ext in mod.pg_extensions) {
@@ -101,34 +101,37 @@ function loadExtension(
         // async WASM compilation done by Emscripten's wasm preload plugin.
         // The plugin calls extOk only after preloadedWasm[path] is set, so
         // awaiting this ensures dlopen finds the pre-compiled module.
-        soPreload = soPreload.then(() => new Promise<void>((resolve, _reject) => {
-          const extOk = (...args: any[]) => {
-            log('pgfs:ext OK', filePath, args)
-            resolve()
-          }
-          const extFail = (...args: any[]) => {
-            log('pgfs:ext FAIL', filePath, args)
-            // hope for the best: it's not the end even if we were unable to preload a file
-            // emscripten will try again if/when needed and do a wasm.compile on the main thread
-            // but we still need to copy it to our filesystem
-            copyToFS(mod.FS, filePath, entry.data)
-            resolve()
-            // _reject(new Error(`Failed to preload ${filePath}`))
-          }
-          // Keep the .so suffix so Emscripten's wasm preload plugin canHandle() matches,
-          // triggering async WebAssembly.instantiate. The compiled module is stored in
-          // preloadedWasm under the path with .so.
-          mod.FS.createPreloadedFile(
-            dirPath,
-            soName,
-            entry.data as any, // There is a type error in Emscripten's FS.createPreloadedFile, this excepts a Uint8Array, but the type is defined as any
-            true,
-            true,
-            extOk,
-            extFail,
-            false,
-          )
-        }))
+        soPreload = soPreload.then(
+          () =>
+            new Promise<void>((resolve, _reject) => {
+              const extOk = (...args: any[]) => {
+                log('pgfs:ext OK', filePath, args)
+                resolve()
+              }
+              const extFail = (...args: any[]) => {
+                log('pgfs:ext FAIL', filePath, args)
+                // hope for the best: it's not the end even if we were unable to preload a file
+                // emscripten will try again if/when needed and do a wasm.compile on the main thread
+                // but we still need to copy it to our filesystem
+                copyToFS(mod.FS, filePath, entry.data)
+                resolve()
+                // _reject(new Error(`Failed to preload ${filePath}`))
+              }
+              // Keep the .so suffix so Emscripten's wasm preload plugin canHandle() matches,
+              // triggering async WebAssembly.instantiate. The compiled module is stored in
+              // preloadedWasm under the path with .so.
+              mod.FS.createPreloadedFile(
+                dirPath,
+                soName,
+                entry.data as any, // There is a type error in Emscripten's FS.createPreloadedFile, this excepts a Uint8Array, but the type is defined as any
+                true,
+                true,
+                extOk,
+                extFail,
+                false,
+              )
+            }),
+        )
       } else {
         copyToFS(mod.FS, filePath, entry.data)
       }
