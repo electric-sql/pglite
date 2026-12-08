@@ -53,6 +53,7 @@ export async function loadExtensionBundle(
 export async function loadExtensions(
   mod: PostgresMod,
   log: (...args: any[]) => void,
+  sequential: boolean = false
 ): Promise<void[]> {
   const promises = new Array<Promise<void>>()
   for (const ext in mod.pg_extensions) {
@@ -65,7 +66,9 @@ export async function loadExtensions(
     }
     if (blob) {
       const bytes = new Uint8Array(await blob.arrayBuffer())
-      promises.push(...loadExtension(mod, ext, bytes, log))
+      const currentExt = loadExtension(mod, ext, bytes, log)
+      if (sequential) await currentExt
+      promises.push(currentExt)
     } else {
       console.error('Could not get binary data for extension:', ext)
     }
@@ -78,8 +81,8 @@ function loadExtension(
   _ext: string,
   bytes: Uint8Array,
   log: (...args: any[]) => void,
-): Promise<void>[] {
-  const soPreloadPromises: Promise<void>[] = []
+): Promise<void> {
+  let soPreload = new Promise<void>((resolve) => resolve())
   // sort is a hack to make PostGIS work. we need to preload postgis-3.so BEFORE postgis_topology-3.so
   const data = tinyTar
     .untar(bytes)
@@ -98,7 +101,7 @@ function loadExtension(
         // async WASM compilation done by Emscripten's wasm preload plugin.
         // The plugin calls extOk only after preloadedWasm[path] is set, so
         // awaiting this ensures dlopen finds the pre-compiled module.
-        const soPreload = new Promise<void>((resolve, _reject) => {
+        soPreload = soPreload.then(() => new Promise<void>((resolve, _reject) => {
           const extOk = (...args: any[]) => {
             log('pgfs:ext OK', filePath, args)
             resolve()
@@ -125,14 +128,13 @@ function loadExtension(
             extFail,
             false,
           )
-        })
-        soPreloadPromises.push(soPreload)
+        }))
       } else {
         copyToFS(mod.FS, filePath, entry.data)
       }
     }
   })
-  return soPreloadPromises
+  return soPreload
 }
 
 export function copyToFS(

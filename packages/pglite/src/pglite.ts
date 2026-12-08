@@ -654,7 +654,12 @@ export class PGlite
       }
     }
     // Start compiling dynamic extensions present in FS.
-    await loadExtensions(this.mod, (...args) => this.#log(...args))
+    try {
+      await loadExtensions(this.mod, (...args) => this.#log(...args))
+    } catch {
+      // fallback to loading extensions one at a time
+      await loadExtensions(this.mod, (...args) => this.#log(...args), true)
+    }
 
     this.#handlePostgresqlConf(extSharedPreloadLibraries, options)
 
