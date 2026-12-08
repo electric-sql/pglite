@@ -101,7 +101,7 @@ importers:
     devDependencies:
       vitepress:
         specifier: ^1.3.1
-        version: 1.4.0(@algolia/client-search@4.24.0)(@types/node@20.16.11)(@types/react@18.3.11)(@vue/composition-api@1.7.2(vue@3.5.11(typescript@5.6.3)))(postcss@8.4.47)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(search-insights@2.17.2)(terser@5.34.1)(typescript@5.6.3)
+        version: 1.4.0(@algolia/client-search@4.24.0)(@types/node@20.16.11)(@types/react@18.3.11)(@vue/composition-api@1.7.2(vue@3.5.11(typescript@5.6.3)))(postcss@8.4.47)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(search-insights@2.17.2)(terser@5.51.3)(typescript@5.6.3)
 
   examples/react:
     dependencies:
@@ -129,7 +129,7 @@ importers:
         version: 19.0.2(@types/react@19.0.2)
       '@vitejs/plugin-react':
         specifier: ^4.3.2
-        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
       eslint:
         specifier: ^8.57.1
         version: 8.57.1
@@ -150,7 +150,7 @@ importers:
         version: 8.24.1(eslint@8.57.1)(typescript@5.6.3)
       vite:
         specifier: ^5.4.8
-        version: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+        version: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
 
   examples/unixSocket:
     dependencies:
@@ -203,7 +203,7 @@ importers:
         version: 0.18.1
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite:
     devDependencies:
@@ -260,7 +260,7 @@ importers:
         version: 0.1.0
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-age:
     devDependencies:
@@ -278,7 +278,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-hypopg:
     devDependencies:
@@ -296,7 +296,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pg_hashids:
     devDependencies:
@@ -314,7 +314,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pg_ivm:
     devDependencies:
@@ -332,7 +332,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pg_partman:
     devDependencies:
@@ -350,7 +350,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pg_repack:
     devDependencies:
@@ -368,7 +368,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pg_textsearch:
     devDependencies:
@@ -386,7 +386,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pg_uuidv7:
     devDependencies:
@@ -404,7 +404,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pgaudit:
     devDependencies:
@@ -422,7 +422,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pgmq:
     devDependencies:
@@ -440,7 +440,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-pgtap:
     devDependencies:
@@ -458,7 +458,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-plpgsql_check:
     devDependencies:
@@ -476,7 +476,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-postgis:
     devDependencies:
@@ -494,7 +494,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-extensions/pglite-vector:
     devDependencies:
@@ -512,7 +512,7 @@ importers:
         version: 20.16.11
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-icu-full:
     devDependencies:
@@ -536,7 +536,7 @@ importers:
         version: 4.19.2
       vitest:
         specifier: ^1.3.1
-        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-prepopulatedfs:
     devDependencies:
@@ -560,7 +560,7 @@ importers:
         version: 4.19.2
       vitest:
         specifier: ^1.3.1
-        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-react:
     devDependencies:
@@ -590,7 +590,7 @@ importers:
         version: 19.0.2(@types/react@19.0.2)
       '@vitejs/plugin-react':
         specifier: ^4.3.2
-        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
       eslint-plugin-react-compiler:
         specifier: 0.0.0-experimental-9ed098e-20240725
         version: 0.0.0-experimental-9ed098e-20240725(eslint@8.57.1)
@@ -608,7 +608,7 @@ importers:
         version: 19.0.0(react@19.0.0)
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-repl:
     dependencies:
@@ -669,7 +669,7 @@ importers:
         version: 19.0.2(@types/react@19.0.2)
       '@vitejs/plugin-react':
         specifier: ^4.3.2
-        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
       eslint-plugin-react-compiler:
         specifier: 0.0.0-experimental-9ed098e-20240725
         version: 0.0.0-experimental-9ed098e-20240725(eslint@8.57.1)
@@ -680,17 +680,17 @@ importers:
         specifier: ^0.4.12
         version: 0.4.12(eslint@8.57.1)
       terser:
-        specifier: ^5.34.1
-        version: 5.34.1
+        specifier: ^5.51.3
+        version: 5.51.3
       vite:
         specifier: ^5.4.8
-        version: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+        version: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
       vite-plugin-dts:
         specifier: ^4.2.3
-        version: 4.2.3(@types/node@20.16.11)(rollup@4.67.4)(typescript@5.6.3)(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+        version: 4.2.3(@types/node@20.16.11)(rollup@4.67.4)(typescript@5.6.3)(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
       vite-plugin-libcss:
         specifier: ^1.1.1
-        version: 1.1.1(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+        version: 1.1.1(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
 
   packages/pglite-socket:
     devDependencies:
@@ -741,7 +741,7 @@ importers:
         version: 4.19.2
       vitest:
         specifier: ^1.3.1
-        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-sync:
     dependencies:
@@ -766,7 +766,7 @@ importers:
         version: 20.16.11
       '@vitejs/plugin-react':
         specifier: ^4.3.2
-        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+        version: 4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
       globals:
         specifier: ^15.11.0
         version: 15.11.0
@@ -775,7 +775,7 @@ importers:
         version: 8.14.0
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-tools:
     devDependencies:
@@ -796,7 +796,7 @@ importers:
         version: 4.19.2
       vitest:
         specifier: ^1.3.1
-        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
 
   packages/pglite-utils:
     devDependencies:
@@ -839,7 +839,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.11)(vue@3.5.11(typescript@5.6.3))
       '@vitejs/plugin-vue':
         specifier: ^5.1.4
-        version: 5.1.4(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))(vue@3.5.11(typescript@5.6.3))
+        version: 5.1.4(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))(vue@3.5.11(typescript@5.6.3))
       '@vue/composition-api':
         specifier: 1.7.2
         version: 1.7.2(vue@3.5.11(typescript@5.6.3))
@@ -851,7 +851,7 @@ importers:
         version: 24.1.3
       vitest:
         specifier: ^2.1.2
-        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1)
+        version: 2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3)
       vue:
         specifier: ^3.5.11
         version: 3.5.11(typescript@5.6.3)
@@ -1777,6 +1777,9 @@ packages:
     resolution: {integrity: sha512-mo5j5X+jIZmJQveBKeS/clAueipV7KgiX1vMgCxam1RNYiqE1w62n0/tJJnHtjW8ZHcQco5gY85jA3mi0L+nSA==}
     engines: {node: ^14.15.0 || ^16.10.0 || >=18.0.0}
 
+  '@jridgewell/gen-mapping@0.3.13':
+    resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
+
   '@jridgewell/gen-mapping@0.3.5':
     resolution: {integrity: sha512-IzL8ZoEDIBRWEzlCcRhOaCupYyN5gdIK+Q6fbFdPDg6HqX6jpkItn7DFIpW9LQzXG6Df9sA7+OKnq0qlz/GaQg==}
     engines: {node: '>=6.0.0'}
@@ -1785,12 +1788,16 @@ packages:
     resolution: {integrity: sha512-bRISgCIjP20/tbWSPWMEi54QVPRZExkuD9lJL+UIxUKtwVJA8wW1Trb1jMs1RFXo1CBTNZ/5hpC9QvmKWdopKw==}
     engines: {node: '>=6.0.0'}
 
+  '@jridgewell/resolve-uri@3.1.3':
+    resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
+    engines: {node: '>=6.0.0'}
+
   '@jridgewell/set-array@1.2.1':
     resolution: {integrity: sha512-R8gLRTZeyp03ymzP/6Lil/28tGeGEzhx1q2k703KGWRAI1VdvPIXdG70VJc2pAMw3NA6JKL5hhFu1sJX0Mnn/A==}
     engines: {node: '>=6.0.0'}
 
-  '@jridgewell/source-map@0.3.6':
-    resolution: {integrity: sha512-1ZJTZebgqllO79ue2bm3rIGud/bOe0pP5BjSRCRxxYkEZS8STV7zN84UBbiYu7jy+eCKSnVIUgoWWE/tt+shMQ==}
+  '@jridgewell/source-map@0.3.11':
+    resolution: {integrity: sha512-ZMp1V8ZFcPG5dIWnQLr3NSI1MiCU7UETdS/A0G8V/XWHvJv3ZsFqutJn1Y5RPmAPX6F3BiE397OqveU/9NCuIA==}
 
   '@jridgewell/sourcemap-codec@1.5.0':
     resolution: {integrity: sha512-gv3ZRaISU3fjPAgNsriBRqGWQL6quFx04YMPW/zD8XMLsU32mhCCbfbO6KZFLjvYpCZ8zyDEgqsgf+PwPaM7GQ==}
@@ -1800,6 +1807,9 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.25':
     resolution: {integrity: sha512-vNk6aEwybGtawWmy/PzwnGDOjCkLWSD2wqvjGGAgOAwCGWySYXfYoxt00IJkTF+8Lb57DwOb3Aa0o9CApepiYQ==}
+
+  '@jridgewell/trace-mapping@0.3.31':
+    resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
   '@lezer/common@1.5.7':
     resolution: {integrity: sha512-3+3PN+M/3xSjrlQz8/wBPOl+JYGJ+G37ZszHfnhphFwj41qPUPxsz4WEic3ZyVpL23rX1qefaGqz0lA7jGUqwg==}
@@ -2791,6 +2801,7 @@ packages:
 
   bun@1.1.30:
     resolution: {integrity: sha512-ysRL1pq10Xba0jqVLPrKU3YIv0ohfp3cTajCPtpjCyppbn3lfiAVNpGoHfyaxS17OlPmWmR67UZRPw/EueQuug==}
+    cpu: [arm64, x64]
     os: [darwin, linux, win32]
     hasBin: true
 
@@ -4030,6 +4041,7 @@ packages:
 
   oniguruma-to-js@0.4.3:
     resolution: {integrity: sha512-X0jWUcAlxORhOqqBREgPMgnshB7ZGYszBNspP+tS9hPD3l13CdaXcHbgImoHUHlrvGx/7AvFEkTRhAGYh+jzjQ==}
+    deprecated: use oniguruma-to-es instead
 
   opener@1.5.2:
     resolution: {integrity: sha512-ur5UIdyw5Y7yEj9wLzhqXiy6GZ3Mwx0yGI+5sMn2r0N0v3cKJvUmFH5yPP+WXh9e0xfyzyJX95D8l088DNFj7A==}
@@ -4653,8 +4665,8 @@ packages:
     resolution: {integrity: sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA==}
     engines: {node: '>=18'}
 
-  terser@5.34.1:
-    resolution: {integrity: sha512-FsJZ7iZLd/BXkz+4xrRTGJ26o/6VTjQytUk8b8OxkwcD2I+79VPJlz7qss1+zE7h8GNIScFqXcDyJ/KqBYZFVA==}
+  terser@5.51.3:
+    resolution: {integrity: sha512-j5jPZZ6Sz0Eg2unusKhdRzUhUlHXJ3Bw2AkIXyJ6AqajWwihUlZOdJS+KSnZzmtVk6mFGdm3hHg0+M2sgyEz5Q==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -6159,20 +6171,27 @@ snapshots:
     dependencies:
       '@sinclair/typebox': 0.27.8
 
+  '@jridgewell/gen-mapping@0.3.13':
+    dependencies:
+      '@jridgewell/sourcemap-codec': 1.6.0
+      '@jridgewell/trace-mapping': 0.3.31
+
   '@jridgewell/gen-mapping@0.3.5':
     dependencies:
       '@jridgewell/set-array': 1.2.1
       '@jridgewell/sourcemap-codec': 1.5.0
-      '@jridgewell/trace-mapping': 0.3.25
+      '@jridgewell/trace-mapping': 0.3.31
 
   '@jridgewell/resolve-uri@3.1.2': {}
 
+  '@jridgewell/resolve-uri@3.1.3': {}
+
   '@jridgewell/set-array@1.2.1': {}
 
-  '@jridgewell/source-map@0.3.6':
+  '@jridgewell/source-map@0.3.11':
     dependencies:
-      '@jridgewell/gen-mapping': 0.3.5
-      '@jridgewell/trace-mapping': 0.3.25
+      '@jridgewell/gen-mapping': 0.3.13
+      '@jridgewell/trace-mapping': 0.3.31
 
   '@jridgewell/sourcemap-codec@1.5.0': {}
 
@@ -6182,6 +6201,11 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.0
+
+  '@jridgewell/trace-mapping@0.3.31':
+    dependencies:
+      '@jridgewell/resolve-uri': 3.1.3
+      '@jridgewell/sourcemap-codec': 1.6.0
 
   '@lezer/common@1.5.7': {}
 
@@ -6838,20 +6862,20 @@ snapshots:
 
   '@ungap/structured-clone@1.2.0': {}
 
-  '@vitejs/plugin-react@4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))':
+  '@vitejs/plugin-react@4.3.2(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))':
     dependencies:
       '@babel/core': 7.25.8
       '@babel/plugin-transform-react-jsx-self': 7.25.7(@babel/core@7.25.8)
       '@babel/plugin-transform-react-jsx-source': 7.25.7(@babel/core@7.25.8)
       '@types/babel__core': 7.20.5
       react-refresh: 0.14.2
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-vue@5.1.4(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))(vue@3.5.11(typescript@5.6.3))':
+  '@vitejs/plugin-vue@5.1.4(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))(vue@3.5.11(typescript@5.6.3))':
     dependencies:
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
       vue: 3.5.11(typescript@5.6.3)
 
   '@vitest/expect@1.6.0':
@@ -6867,13 +6891,13 @@ snapshots:
       chai: 5.1.1
       tinyrainbow: 1.2.0
 
-  '@vitest/mocker@2.1.2(@vitest/spy@2.1.2)(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))':
+  '@vitest/mocker@2.1.2(@vitest/spy@2.1.2)(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))':
     dependencies:
       '@vitest/spy': 2.1.2
       estree-walker: 3.0.3
       magic-string: 0.30.12
     optionalDependencies:
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
 
   '@vitest/pretty-format@2.1.2':
     dependencies:
@@ -7079,6 +7103,10 @@ snapshots:
   acorn-jsx@5.3.2(acorn@8.12.1):
     dependencies:
       acorn: 8.12.1
+
+  acorn-jsx@5.3.2(acorn@8.19.0):
+    dependencies:
+      acorn: 8.19.0
 
   acorn-walk@8.3.4:
     dependencies:
@@ -7896,8 +7924,8 @@ snapshots:
 
   espree@10.2.0:
     dependencies:
-      acorn: 8.12.1
-      acorn-jsx: 5.3.2(acorn@8.12.1)
+      acorn: 8.19.0
+      acorn-jsx: 5.3.2(acorn@8.19.0)
       eslint-visitor-keys: 4.2.0
 
   espree@9.6.1:
@@ -8591,7 +8619,7 @@ snapshots:
 
   mlly@1.7.2:
     dependencies:
-      acorn: 8.12.1
+      acorn: 8.19.0
       pathe: 1.1.2
       pkg-types: 1.2.1
       ufo: 1.5.4
@@ -9269,10 +9297,10 @@ snapshots:
       minizlib: 3.1.0
       yallist: 5.0.0
 
-  terser@5.34.1:
+  terser@5.51.3:
     dependencies:
-      '@jridgewell/source-map': 0.3.6
-      acorn: 8.12.1
+      '@jridgewell/source-map': 0.3.11
+      acorn: 8.19.0
       commander: 2.20.3
       source-map-support: 0.5.21
 
@@ -9483,13 +9511,13 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.2
 
-  vite-node@1.6.0(@types/node@20.16.11)(terser@5.34.1):
+  vite-node@1.6.0(@types/node@20.16.11)(terser@5.51.3):
     dependencies:
       cac: 6.7.14
       debug: 4.3.7
       pathe: 1.1.2
       picocolors: 1.1.0
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
     transitivePeerDependencies:
       - '@types/node'
       - less
@@ -9501,12 +9529,12 @@ snapshots:
       - supports-color
       - terser
 
-  vite-node@2.1.2(@types/node@20.16.11)(terser@5.34.1):
+  vite-node@2.1.2(@types/node@20.16.11)(terser@5.51.3):
     dependencies:
       cac: 6.7.14
       debug: 4.3.7
       pathe: 1.1.2
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
     transitivePeerDependencies:
       - '@types/node'
       - less
@@ -9518,7 +9546,7 @@ snapshots:
       - supports-color
       - terser
 
-  vite-plugin-dts@4.2.3(@types/node@20.16.11)(rollup@4.67.4)(typescript@5.6.3)(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1)):
+  vite-plugin-dts@4.2.3(@types/node@20.16.11)(rollup@4.67.4)(typescript@5.6.3)(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3)):
     dependencies:
       '@microsoft/api-extractor': 7.47.7(@types/node@20.16.11)
       '@rollup/pluginutils': 5.1.2(rollup@4.67.4)
@@ -9531,18 +9559,18 @@ snapshots:
       magic-string: 0.30.12
       typescript: 5.6.3
     optionalDependencies:
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
     transitivePeerDependencies:
       - '@types/node'
       - rollup
       - supports-color
 
-  vite-plugin-libcss@1.1.1(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1)):
+  vite-plugin-libcss@1.1.1(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3)):
     dependencies:
       minimatch: 9.0.5
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
 
-  vite@5.4.8(@types/node@20.16.11)(terser@5.34.1):
+  vite@5.4.8(@types/node@20.16.11)(terser@5.51.3):
     dependencies:
       esbuild: 0.21.5
       postcss: 8.4.47
@@ -9550,9 +9578,9 @@ snapshots:
     optionalDependencies:
       '@types/node': 20.16.11
       fsevents: 2.3.3
-      terser: 5.34.1
+      terser: 5.51.3
 
-  vitepress@1.4.0(@algolia/client-search@4.24.0)(@types/node@20.16.11)(@types/react@18.3.11)(@vue/composition-api@1.7.2(vue@3.5.11(typescript@5.6.3)))(postcss@8.4.47)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(search-insights@2.17.2)(terser@5.34.1)(typescript@5.6.3):
+  vitepress@1.4.0(@algolia/client-search@4.24.0)(@types/node@20.16.11)(@types/react@18.3.11)(@vue/composition-api@1.7.2(vue@3.5.11(typescript@5.6.3)))(postcss@8.4.47)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(search-insights@2.17.2)(terser@5.51.3)(typescript@5.6.3):
     dependencies:
       '@docsearch/css': 3.6.2
       '@docsearch/js': 3.6.2(@algolia/client-search@4.24.0)(@types/react@18.3.11)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(search-insights@2.17.2)
@@ -9560,7 +9588,7 @@ snapshots:
       '@shikijs/transformers': 1.22.0
       '@shikijs/types': 1.22.0
       '@types/markdown-it': 14.1.2
-      '@vitejs/plugin-vue': 5.1.4(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))(vue@3.5.11(typescript@5.6.3))
+      '@vitejs/plugin-vue': 5.1.4(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))(vue@3.5.11(typescript@5.6.3))
       '@vue/devtools-api': 7.4.6
       '@vue/shared': 3.5.11
       '@vueuse/core': 11.1.0(@vue/composition-api@1.7.2(vue@3.5.11(typescript@5.6.3)))(vue@3.5.11(typescript@5.6.3))
@@ -9569,7 +9597,7 @@ snapshots:
       mark.js: 8.11.1
       minisearch: 7.1.0
       shiki: 1.22.0
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
       vue: 3.5.11(typescript@5.6.3)
     optionalDependencies:
       postcss: 8.4.47
@@ -9601,7 +9629,7 @@ snapshots:
       - typescript
       - universal-cookie
 
-  vitest@1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1):
+  vitest@1.6.0(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3):
     dependencies:
       '@vitest/expect': 1.6.0
       '@vitest/runner': 1.6.0
@@ -9620,8 +9648,8 @@ snapshots:
       strip-literal: 2.1.1
       tinybench: 2.9.0
       tinypool: 0.8.4
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
-      vite-node: 1.6.0(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
+      vite-node: 1.6.0(@types/node@20.16.11)(terser@5.51.3)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 20.16.11
@@ -9636,10 +9664,10 @@ snapshots:
       - supports-color
       - terser
 
-  vitest@2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.34.1):
+  vitest@2.1.2(@types/node@20.16.11)(jsdom@24.1.3)(terser@5.51.3):
     dependencies:
       '@vitest/expect': 2.1.2
-      '@vitest/mocker': 2.1.2(@vitest/spy@2.1.2)(vite@5.4.8(@types/node@20.16.11)(terser@5.34.1))
+      '@vitest/mocker': 2.1.2(@vitest/spy@2.1.2)(vite@5.4.8(@types/node@20.16.11)(terser@5.51.3))
       '@vitest/pretty-format': 2.1.2
       '@vitest/runner': 2.1.2
       '@vitest/snapshot': 2.1.2
@@ -9654,8 +9682,8 @@ snapshots:
       tinyexec: 0.3.0
       tinypool: 1.0.1
       tinyrainbow: 1.2.0
-      vite: 5.4.8(@types/node@20.16.11)(terser@5.34.1)
-      vite-node: 2.1.2(@types/node@20.16.11)(terser@5.34.1)
+      vite: 5.4.8(@types/node@20.16.11)(terser@5.51.3)
+      vite-node: 2.1.2(@types/node@20.16.11)(terser@5.51.3)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 20.16.11
