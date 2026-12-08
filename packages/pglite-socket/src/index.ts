@@ -5,6 +5,8 @@ import { type Server, type Socket, createServer } from 'net'
 export const CONNECTION_QUEUE_TIMEOUT = 60000 // 60 seconds
 export const SSL_REQUEST_CODE = 80877103
 export const SSL_REQUEST_LENGTH = 8
+// Same shape as SSLRequest, and refused the same way
+export const GSSENC_REQUEST_CODE = 80877104
 export const CANCEL_REQUEST_CODE = 80877102
 export const CANCEL_REQUEST_LENGTH = 16
 
@@ -345,7 +347,10 @@ export class PGLiteSocketHandler extends EventTarget {
     const len = this.messageBuffer.readInt32BE(0)
     const code = this.messageBuffer.readInt32BE(4)
 
-    if (len === SSL_REQUEST_LENGTH && code === SSL_REQUEST_CODE) {
+    if (
+      len === SSL_REQUEST_LENGTH &&
+      (code === SSL_REQUEST_CODE || code === GSSENC_REQUEST_CODE)
+    ) {
       if (this.socket?.writable) {
         this.socket.write(Buffer.from('N'))
       }
