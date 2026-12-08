@@ -20,7 +20,10 @@ import type {
   PGliteSessionOptions,
   Transaction,
 } from './interface.js'
-import PostgresModFactory, { type PostgresMod } from './postgresMod.js'
+import PostgresModFactory, {
+  fixLongjmpStateForExtensions,
+  type PostgresMod,
+} from './postgresMod.js'
 
 // Importing the source as the built version is not ESM compatible
 import { Parser as ProtocolParser, serialize } from '@electric-sql/pg-protocol'
@@ -675,6 +678,7 @@ export class PGlite
       await loadExtensions(this.mod, (...args) => this.#log(...args))
 
       this.mod!._pgl_setPGliteActive(1)
+      this.mod!._pgl_setPGliteSingleMode(1)
 
       let startParams
       if (this.#mode === 'single') {
@@ -1235,6 +1239,7 @@ export class PGlite
   }
 
   #onRuntimeInitialized(mod: PostgresMod) {
+    fixLongjmpStateForExtensions(mod)
     if (this.memoryBase !== undefined) {
       // the heap must stay inside this process' part of the common memory
       mod._pgl_set_heap_limit(this.memoryBase + OS.PROCESS_SIZE)

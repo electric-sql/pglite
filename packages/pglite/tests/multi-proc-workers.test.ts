@@ -156,6 +156,70 @@ describe('multi-process in workers', () => {
     expect(res.rows).toEqual([{ two: 2 }])
     await db.close()
   })
+
+  // An ERROR does a siglongjmp() to the sigsetjmp() of PostgresMain()
+  // (postgres.c): the backend aborts the transaction and goes on reading
+  // queries, the session and the server stay usable.
+  it('recovers from errors (main longjmp)', async () => {
+    const a = await postmaster.createSession()
+    const b = await postmaster.createSession()
+
+    // errors raised at different depths: executor, parser, catalog lookup
+    await expect(a.query('SELECT 1/0')).rejects.toThrow('division by zero')
+    await expect(a.query('SELEC 1')).rejects.toThrow('syntax error')
+    // raised inside an extension (plpgsql.so), caught in the main module
+    await expect(
+      a.exec(`DO $$ BEGIN RAISE EXCEPTION 'boom'; END $$`),
+    ).rejects.toThrow('boom')
+    await expect(a.query('SELECT * FROM no_such_table')).rejects.toThrow(
+      'does not exist',
+    )
+
+    // the same backend process still answers
+    const after = await a.query<{ v: number; pid: number }>(
+      'SELECT 41 + 1 AS v, pg_backend_pid() AS pid',
+    )
+    expect(after.rows[0].v).toBe(42)
+    expect(after.rows[0].pid).toBe(a.backendPid)
+
+    // an error inside a transaction aborts it; the work is rolled back
+    await a.exec('CREATE TABLE longjmp_t (id int PRIMARY KEY)')
+    await a.exec('BEGIN')
+    await a.exec('INSERT INTO longjmp_t VALUES (1)')
+    await expect(a.exec('INSERT INTO longjmp_t VALUES (1)')).rejects.toThrow(
+      'duplicate key',
+    )
+    await expect(a.query('SELECT 1')).rejects.toThrow(
+      'current transaction is aborted',
+    )
+    await a.exec('ROLLBACK')
+    const count = await a.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM longjmp_t',
+    )
+    expect(count.rows[0].n).toBe(0)
+
+    // many errors in a row
+    for (let i = 0; i < 20; i++) {
+      await expect(a.query('SELECT 1/0')).rejects.toThrow('division by zero')
+    }
+    await a.exec('INSERT INTO longjmp_t VALUES (1)')
+
+    // the other session was not disturbed and sees the committed row
+    const other = await b.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM longjmp_t',
+    )
+    expect(other.rows[0].n).toBe(1)
+
+    // nor was the server: a new session can still be opened
+    const c = await postmaster.createSession()
+    expect((await c.query<{ one: number }>('SELECT 1 AS one')).rows).toEqual([
+      { one: 1 },
+    ])
+
+    await a.close()
+    await b.close()
+    await c.close()
+  })
 })
 
 describe('multi-process in workers, restart', () => {
@@ -177,6 +241,77 @@ describe('multi-process in workers, restart', () => {
       expect(res.rows).toEqual([{ v: 'still here' }])
       await postmaster.close()
     } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true })
+    }
+  }, 180_000)
+})
+
+/**
+ * A backend that dies takes nothing else with it for good: the postmaster
+ * stops the other processes, runs crash recovery and accepts connections
+ * again. Recovery is where the startup process asks whether the postmaster
+ * is alive (the postmaster death pipe), once per WAL record replayed.
+ */
+describe('multi-process in workers, crash of a backend', () => {
+  // unbounded recursion overflows the JS stack, which kills the backend
+  const CRASH_SQL = `CREATE FUNCTION crash_me() RETURNS int LANGUAGE sql AS 'SELECT crash_me()'; SELECT crash_me()`
+
+  async function settled(p: Promise<unknown>, ms: number) {
+    await Promise.race([
+      p.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, ms)),
+    ])
+  }
+
+  async function countRows(
+    pm: WorkerPostmaster,
+    timeoutMs: number,
+  ): Promise<number> {
+    const deadline = Date.now() + timeoutMs
+    let lastError: unknown
+    while (Date.now() < deadline) {
+      let db: WorkerSession | undefined
+      try {
+        db = await pm.createSession()
+        const res = await db.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM crash_t',
+        )
+        return res.rows[0].n
+      } catch (e) {
+        // not accepting connections yet (recovery)
+        lastError = e
+        await new Promise((resolve) => setTimeout(resolve, 500))
+      } finally {
+        await db?.close().catch(() => {})
+      }
+    }
+    throw new Error(`the server did not come back: ${lastError}`)
+  }
+
+  it('recovers and accepts sessions again', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pglite-workers-'))
+    let postmaster = await WorkerPostmaster.create(dataDir)
+    try {
+      const victim = await postmaster.createSession()
+      const bystander = await postmaster.createSession()
+      await bystander.exec(`
+        CREATE TABLE crash_t (v INT);
+        INSERT INTO crash_t VALUES (1), (2), (3);
+      `)
+
+      // the backend of this session dies
+      await settled(victim.exec(CRASH_SQL), 10_000)
+
+      // the same server, after its crash recovery
+      expect(await countRows(postmaster, 30_000)).toBe(3)
+      expect(postmaster.ready).toBe(true)
+
+      // and a server started again on the same directory
+      await postmaster.close()
+      postmaster = await WorkerPostmaster.create(dataDir)
+      expect(await countRows(postmaster, 30_000)).toBe(3)
+    } finally {
+      await postmaster.close().catch(() => {})
       fs.rmSync(dataDir, { recursive: true, force: true })
     }
   }, 180_000)

@@ -79,6 +79,11 @@ export interface PostgresMod
   // althought the C function returns bool, we receive in JS a number
   _IsTransactionBlock: () => number
   _pgl_setPGliteActive: (newValue: number) => number
+  _pgl_setPGliteSingleMode: (newValue: number) => number
+  _pgl_threw_addr: () => number
+  _pgl_threw_value_addr: () => number
+  // the addresses extensions import from the main module, by symbol
+  GOT?: Record<string, WebAssembly.Global>
   _pgl_startPGlite: () => void
   _pgl_getMyProcPort: () => number
   _pgl_sendConnData: () => void
@@ -101,5 +106,22 @@ export interface PostgresMod
 type PostgresFactory<T extends PostgresMod = PostgresMod> = (
   moduleOverrides?: Partial<T>,
 ) => Promise<T>
+
+/**
+ * The longjmp state (__THREW__, __threwValue) is thread-local in the main
+ * module, and the JS glue gives extensions a wrong address for it (see
+ * pglitec.c): an extension such as plpgsql.so then never sees an error pass
+ * through it. Gives them the real address. To call once the runtime is
+ * initialized, before any extension is loaded.
+ */
+export function fixLongjmpStateForExtensions(mod: PostgresMod) {
+  if (!mod.GOT) return
+  for (const [sym, addr] of [
+    ['__THREW__', mod._pgl_threw_addr()],
+    ['__threwValue', mod._pgl_threw_value_addr()],
+  ] as const) {
+    if (mod.GOT[sym]) mod.GOT[sym].value = addr
+  }
+}
 
 export default PostgresModFactory as PostgresFactory<PostgresMod>

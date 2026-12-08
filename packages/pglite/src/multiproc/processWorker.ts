@@ -20,7 +20,10 @@
  */
 import * as wt from 'worker_threads'
 import { pglUtils } from '@electric-sql/pglite-utils'
-import PostgresModFactory, { type PostgresMod } from '../postgresMod.js'
+import PostgresModFactory, {
+  fixLongjmpStateForExtensions,
+  type PostgresMod,
+} from '../postgresMod.js'
 import { OS, PostgresProcess, type ProcessOS } from '../processUtils.js'
 import { WASM_PREFIX } from '../fs/base.js'
 import {
@@ -446,6 +449,20 @@ async function main(): Promise<number> {
           anyMod._pgl_set_heap_limit(memoryBase + OS.PROCESS_SIZE)
           proc.init(m, os)
           anyMod._pgl_set_poll_fn(m.addFunction(poll, 'ipii'))
+          fixLongjmpStateForExtensions(m)
+          if (!isPostmaster) {
+            // what read() on the postmaster death pipe answers
+            // (PostmasterIsAlive(), see pglitec_read.c)
+            anyMod._pgl_set_postmaster_alive_fn(
+              m.addFunction(
+                () =>
+                  d.postmasterPid === undefined || table.exists(d.postmasterPid)
+                    ? 1
+                    : 0,
+                'i',
+              ),
+            )
+          }
           anyMod._pgl_set_recv_fn(m.addFunction(recv, 'iipii'))
           anyMod._pgl_set_send_fn(m.addFunction(send, 'iipii'))
         }
@@ -475,6 +492,15 @@ async function main(): Promise<number> {
           { root: d.dataDir },
           pglUtils.PGDATA,
         )
+        // Host directories the processes see at the same path as on the
+        // host (':' separated). Postgres' regression tests need it: the
+        // server reads data files and loads libraries the client names.
+        for (const dir of (process.env.PGLITE_HOST_MOUNTS ?? '')
+          .split(':')
+          .filter(Boolean)) {
+          m.FS.mkdirTree(dir)
+          m.FS.mount(m.FS.filesystems.NODEFS, { root: dir }, dir)
+        }
       },
     ],
   } as unknown as Partial<PostgresMod>)
