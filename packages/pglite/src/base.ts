@@ -36,6 +36,10 @@ export abstract class BasePGlite
   parsers: Record<number | string, Parser> = { ...parsers }
   #arrayTypesInitialized = false
 
+  protected _markArrayTypesInitialized(): void {
+    this.#arrayTypesInitialized = true
+  }
+
   // # Abstract properties:
   abstract debug: DebugLevel
 
