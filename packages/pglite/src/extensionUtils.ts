@@ -1,6 +1,6 @@
-import tinyTar from 'tinytar'
 import type { PostgresMod } from './postgresMod.js'
 import { pglUtils } from '@electric-sql/pglite-utils'
+import { extractTarball } from './fs/tarUtils.js'
 
 export async function loadExtensionBundle(
   bundlePath: URL,
@@ -71,6 +71,8 @@ export async function loadExtensions(
   }
 }
 
+let stagingDirCounter = 0
+
 function loadExtension(
   mod: PostgresMod,
   _ext: string,
@@ -78,60 +80,78 @@ function loadExtension(
   log: (...args: any[]) => void,
 ): Promise<void> {
   let soPreload = new Promise<void>((resolve) => resolve())
-  // sort is a hack to make PostGIS work. we need to preload postgis-3.so BEFORE postgis_topology-3.so
-  const data = tinyTar
-    .untar(bytes)
-    .sort((a, b) => (a.name > b.name ? 1 : a.name < b.name ? -1 : 0))
-  data.forEach((entry: tinyTar.TarFile) => {
-    if (entry.name.endsWith('/')) {
-      const dirPath = `${mod.WASM_PREFIX}/${entry.name}`
-      mod.FS.mkdirTree(dirPath)
-    } else if (!entry.name.startsWith('.')) {
-      const filePath = mod.WASM_PREFIX + '/' + entry.name
-      if (entry.name.endsWith('.so')) {
-        log(`pgfs:ext preloading ${filePath}`)
-        const soName = entry.name.split('/').pop()! // e.g. 'postgis-3.so'
-        const dirPath = dirname(filePath)
-        // Wrap createPreloadedFile in a Promise so loadExtensions can await the
-        // async WASM compilation done by Emscripten's wasm preload plugin.
-        // The plugin calls extOk only after preloadedWasm[path] is set, so
-        // awaiting this ensures dlopen finds the pre-compiled module.
-        soPreload = soPreload.then(
-          () =>
-            new Promise<void>((resolve, _reject) => {
-              const extOk = (...args: any[]) => {
-                log('pgfs:ext OK', filePath, args)
-                resolve()
-              }
-              const extFail = (...args: any[]) => {
-                log('pgfs:ext FAIL', filePath, args)
-                // hope for the best: it's not the end even if we were unable to preload a file
-                // emscripten will try again if/when needed and do a wasm.compile on the main thread
-                // but we still need to copy it to our filesystem
-                copyToFS(mod.FS, filePath, entry.data)
-                resolve()
-                // _reject(new Error(`Failed to preload ${filePath}`))
-              }
-              // Keep the .so suffix so Emscripten's wasm preload plugin canHandle() matches,
-              // triggering async WebAssembly.instantiate. The compiled module is stored in
-              // preloadedWasm under the path with .so.
-              mod.FS.createPreloadedFile(
-                dirPath,
-                soName,
-                entry.data as any, // There is a type error in Emscripten's FS.createPreloadedFile, this excepts a Uint8Array, but the type is defined as any
-                true,
-                true,
-                extOk,
-                extFail,
-                false,
-              )
-            }),
-        )
-      } else {
-        copyToFS(mod.FS, filePath, entry.data)
+  // The bundle is unpacked into a staging directory first: shared libraries
+  // are not just copied into place, they go through Emscripten's wasm preload
+  // plugin, which wants their content.
+  const stagingDir = `/tmp/pglite-ext-${stagingDirCounter++}`
+  try {
+    extractTarball(mod, bytes, stagingDir)
+    const install = (relativeDir: string) => {
+      // sort is a hack to make PostGIS work. we need to preload postgis-3.so BEFORE postgis_topology-3.so
+      const entries = mod.FS.readdir(`${stagingDir}/${relativeDir}`)
+        .filter((entry) => entry !== '.' && entry !== '..')
+        .sort()
+      for (const entry of entries) {
+        if (relativeDir === '' && entry.startsWith('.')) {
+          continue
+        }
+        const name = relativeDir + entry
+        const stagedPath = `${stagingDir}/${name}`
+        const filePath = `${mod.WASM_PREFIX}/${name}`
+        if (mod.FS.isDir(mod.FS.lstat(stagedPath).mode)) {
+          mod.FS.mkdirTree(filePath)
+          install(`${name}/`)
+          continue
+        }
+        const data = mod.FS.readFile(stagedPath, { encoding: 'binary' })
+        mod.FS.unlink(stagedPath)
+        if (entry.endsWith('.so')) {
+          log(`pgfs:ext preloading ${filePath}`)
+          const dirPath = dirname(filePath)
+          // Wrap createPreloadedFile in a Promise so loadExtensions can await the
+          // async WASM compilation done by Emscripten's wasm preload plugin.
+          // The plugin calls extOk only after preloadedWasm[path] is set, so
+          // awaiting this ensures dlopen finds the pre-compiled module.
+          soPreload = soPreload.then(
+            () =>
+              new Promise<void>((resolve, _reject) => {
+                const extOk = (...args: any[]) => {
+                  log('pgfs:ext OK', filePath, args)
+                  resolve()
+                }
+                const extFail = (...args: any[]) => {
+                  log('pgfs:ext FAIL', filePath, args)
+                  // hope for the best: it's not the end even if we were unable to preload a file
+                  // emscripten will try again if/when needed and do a wasm.compile on the main thread
+                  // but we still need to copy it to our filesystem
+                  copyToFS(mod.FS, filePath, data)
+                  resolve()
+                  // _reject(new Error(`Failed to preload ${filePath}`))
+                }
+                // Keep the .so suffix so Emscripten's wasm preload plugin canHandle() matches,
+                // triggering async WebAssembly.instantiate. The compiled module is stored in
+                // preloadedWasm under the path with .so.
+                mod.FS.createPreloadedFile(
+                  dirPath,
+                  entry, // e.g. 'postgis-3.so'
+                  data as any, // There is a type error in Emscripten's FS.createPreloadedFile, this excepts a Uint8Array, but the type is defined as any
+                  true,
+                  true,
+                  extOk,
+                  extFail,
+                  false,
+                )
+              }),
+          )
+        } else {
+          copyToFS(mod.FS, filePath, data)
+        }
       }
     }
-  })
+    install('')
+  } finally {
+    pglUtils.rmdirRecursive(mod.FS, stagingDir)
+  }
   return soPreload
 }
 
