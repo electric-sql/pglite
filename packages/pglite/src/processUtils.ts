@@ -226,6 +226,10 @@ export abstract class PostgresProcess {
     this.Module._pgl_set_fork_fn(this.#fork_fn)
 
     this.#kill_fn = this.Module.addFunction((pid: number, signal: number) => {
+      // A negative pid names a process group. Postgres signals its
+      // processes that way (pg_cancel_backend, cancel requests, ...), and
+      // each of them leads a group of its own: the group is the process.
+      if (pid < -1) pid = -pid
       return os.kill(this, pid, signal)
       // this.Module._PostmasterServerLoopOnce()
     }, 'iii')

@@ -500,14 +500,17 @@ async function main(): Promise<number> {
           { root: d.dataDir },
           pglUtils.PGDATA,
         )
-        // Host directories the processes see at the same path as on the
-        // host (':' separated). Postgres' regression tests need it: the
-        // server reads data files and loads libraries the client names.
-        for (const dir of (process.env.PGLITE_HOST_MOUNTS ?? '')
+        // Host directories the processes see (':' separated), at the same
+        // path as on the host or, as 'host=path', at another one. Postgres'
+        // regression tests need it: the server reads data files and loads
+        // libraries the client names, and the tests of the extensions need
+        // their files in the directories of the installation.
+        for (const entry of (process.env.PGLITE_HOST_MOUNTS ?? '')
           .split(':')
           .filter(Boolean)) {
-          m.FS.mkdirTree(dir)
-          m.FS.mount(m.FS.filesystems.NODEFS, { root: dir }, dir)
+          const [root, at = root] = entry.split('=')
+          m.FS.mkdirTree(at)
+          m.FS.mount(m.FS.filesystems.NODEFS, { root }, at)
         }
       },
     ],
