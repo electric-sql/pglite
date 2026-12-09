@@ -401,12 +401,17 @@ async function main(): Promise<number> {
     instantiateWasm: (imports: any, successCallback: any) => {
       // Place the instance in this process' part of the common memory, see
       // getPostgresMod() in pglite.ts
+      // The stack limits only exist in a build with stack checks (debug);
+      // asking for an entry the glue cannot resolve makes it fail later.
       for (const name of ['__heap_base', '__stack_high', '__stack_low']) {
+        if (typeof imports.env[name] !== 'number') continue
         imports['GOT.mem'][name].value = imports.env[name] + memoryBase
       }
-      glueStack = {
-        low: imports.env.__stack_low,
-        high: imports.env.__stack_high,
+      if (typeof imports.env.__stack_low === 'number') {
+        glueStack = {
+          low: imports.env.__stack_low,
+          high: imports.env.__stack_high,
+        }
       }
       // timers, see checkAlarm()
       imports.env._setitimer_js = (_which: number, timeoutMs: number) => {

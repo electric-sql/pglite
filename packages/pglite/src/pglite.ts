@@ -1054,17 +1054,23 @@ export class PGlite
           // part of the common memory.
           const env = (imports as any).env
           const gotMem = (imports as any)['GOT.mem']
+          // The stack limits only exist in a build with stack checks
+          // (debug); asking for an entry the glue cannot resolve makes it
+          // fail later.
           for (const name of ['__heap_base', '__stack_high', '__stack_low']) {
+            if (typeof env[name] !== 'number') continue
             gotMem[name].value = env[name] + memoryBase
           }
-          glueStack = {
-            low: env.__stack_low,
-            high: env.__stack_high,
-            saved: new Uint32Array(
-              PGliteOS.wasmMemory.buffer,
-              env.__stack_low,
-              2,
-            ).slice(),
+          if (typeof env.__stack_low === 'number') {
+            glueStack = {
+              low: env.__stack_low,
+              high: env.__stack_high,
+              saved: new Uint32Array(
+                PGliteOS.wasmMemory.buffer,
+                env.__stack_low,
+                2,
+              ).slice(),
+            }
           }
         }
         pglUtils
