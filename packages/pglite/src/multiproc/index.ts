@@ -174,7 +174,6 @@ class ProcessHandle extends PostgresProcess {
 
 export class WorkerPostmaster implements AsyncDisposable {
   static readonly defaultStartParams = [
-    '-F', // turn fsync off
     '-c',
     'search_path=public',
     '-c',

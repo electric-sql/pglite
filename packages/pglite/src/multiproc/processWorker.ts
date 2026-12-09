@@ -19,6 +19,7 @@
  * messages are fetched synchronously (receiveMessageOnPort).
  */
 import * as wt from 'worker_threads'
+import * as fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { constants as osConstants } from 'node:os'
 import { pglUtils } from '@electric-sql/pglite-utils'
@@ -545,6 +546,40 @@ function connect(fd: number, addrPtr: number, _addrLength: number): number {
   return socket.errno
 }
 
+// ---------- fsync ----------
+
+/**
+ * fsync() or fdatasync() of a descriptor of this process, when it is a file
+ * or a directory of the host (the database directory).
+ * @returns false if the host reported an error
+ */
+function syncToDisk(fd: number, dataOnly: boolean): boolean {
+  const FS = proc.mod?.FS as any
+  const stream = FS?.getStream(fd)
+  if (!stream) return true
+  try {
+    if (typeof stream.nfd === 'number') {
+      if (dataOnly) fs.fdatasyncSync(stream.nfd)
+      else fs.fsyncSync(stream.nfd)
+    } else if (stream.node?.mount?.type === FS.filesystems.NODEFS) {
+      // a directory: the glue keeps no descriptor of the host for it
+      const hostFd = fs.openSync(
+        FS.filesystems.NODEFS.realPath(stream.node),
+        'r',
+      )
+      try {
+        fs.fsyncSync(hostFd)
+      } finally {
+        fs.closeSync(hostFd)
+      }
+    }
+    return true
+  } catch (e: any) {
+    log(`fsync of descriptor ${fd} failed: ${e?.message ?? e}`, true)
+    return false
+  }
+}
+
 // ---------- start ----------
 
 async function main(): Promise<number> {
@@ -576,6 +611,11 @@ async function main(): Promise<number> {
           high: imports.env.__stack_high,
         }
       }
+      // fsync() and fdatasync() of the glue do nothing for files on the
+      // host. Without them "fsync = on" means nothing: do them for real.
+      imports.env.fd_sync = (fd: number) => (syncToDisk(fd, false) ? 0 : 29)
+      imports.env.__syscall_fdatasync = (fd: number) =>
+        syncToDisk(fd, true) ? 0 : -5
       // The clock of the glue has a resolution of one millisecond
       // (Date.now()). Two things done one after the other then often get
       // the same timestamp, where Postgres on other platforms can tell
