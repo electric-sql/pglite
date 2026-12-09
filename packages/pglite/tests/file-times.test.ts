@@ -2,18 +2,59 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import tinytar from 'tinytar/index.js'
 import { PGlite } from '../dist/index.js'
 import { BaseFilesystem, ERRNO_CODES, type FsStats } from '../dist/fs/base.js'
 
-const { tar, untar } = tinytar
-
 const tarballTime = new Date('2020-01-02T03:04:05Z')
+
+// Just enough of the tar format to read and change the modification times.
+const BLOCK_SIZE = 512
+const NAME = { offset: 0, length: 100 }
+const SIZE = { offset: 124, length: 12 }
+const MTIME = { offset: 136, length: 12 }
+const CHECKSUM = { offset: 148, length: 8 }
+
+function field(header: Uint8Array, { offset, length }: typeof NAME) {
+  const bytes = header.subarray(offset, offset + length)
+  const end = bytes.indexOf(0)
+  return new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end))
+}
+
+function setField(header: Uint8Array, { offset }: typeof NAME, value: string) {
+  header.set(new TextEncoder().encode(value), offset)
+}
+
+function* tarHeaders(tarball: Uint8Array) {
+  let offset = 0
+  while (offset + BLOCK_SIZE <= tarball.length && tarball[offset] !== 0) {
+    const header = tarball.subarray(offset, offset + BLOCK_SIZE)
+    yield header
+    const size = parseInt(field(header, SIZE), 8)
+    offset += BLOCK_SIZE + Math.ceil(size / BLOCK_SIZE) * BLOCK_SIZE
+  }
+}
+
+function withModifyTime(tarball: Uint8Array, time: Date) {
+  const result = tarball.slice()
+  for (const header of tarHeaders(result)) {
+    const seconds = Math.floor(time.getTime() / 1000)
+    setField(header, MTIME, seconds.toString(8).padStart(11, '0') + '\0')
+    // the checksum is calculated with its own field filled with spaces
+    setField(header, CHECKSUM, ' '.repeat(CHECKSUM.length))
+    const checksum = header.reduce((sum, byte) => sum + byte, 0)
+    setField(header, CHECKSUM, checksum.toString(8).padStart(6, '0') + '\0 ')
+  }
+  return result
+}
 
 async function modifyTimeOf(pg: PGlite, name: string) {
   const dump = await pg.dumpDataDir('none')
-  const files = untar(new Uint8Array(await dump.arrayBuffer()))
-  return files.find((file) => file.name === name)?.modifyTime
+  for (const header of tarHeaders(new Uint8Array(await dump.arrayBuffer()))) {
+    if (field(header, NAME) === name) {
+      return new Date(parseInt(field(header, MTIME), 8) * 1000)
+    }
+  }
+  return undefined
 }
 
 async function inTempDir(run: (dir: string) => Promise<void>) {
@@ -152,9 +193,8 @@ describe('file modification times', () => {
     const pg = await PGlite.create()
     const dump = await pg.dumpDataDir('none')
     await pg.close()
-    const files = untar(new Uint8Array(await dump.arrayBuffer()))
     dataDirAtTarballTime = new Blob([
-      tar(files.map((file) => ({ ...file, modifyTime: tarballTime }))),
+      withModifyTime(new Uint8Array(await dump.arrayBuffer()), tarballTime),
     ])
   })
 
