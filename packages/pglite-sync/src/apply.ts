@@ -360,10 +360,9 @@ export async function applyMessagesToTableWithCopy({
         .map((column) => {
           const value = message[column]
           // Escape double quotes and wrap in quotes if necessary
-          if (
-            typeof value === 'string' &&
-            (value.includes(',') || value.includes('"') || value.includes('\n'))
-          ) {
+          // Always quote strings: unquoted, `\N` is read as NULL and a carriage
+          // return as a line ending
+          if (typeof value === 'string') {
             return `"${value.replace(/"/g, '""')}"`
           }
           return value === null ? '\\N' : value
