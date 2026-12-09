@@ -653,6 +653,7 @@ export class PGlite
           const initdbResult = await initdb({
             pg: pg_initDb,
             debug: options.debug,
+            args: options.initdbArgs,
             wasmModule: options.initdbWasmModule,
           })
 
@@ -960,6 +961,7 @@ export class PGlite
           const initdbResult = await initdb({
             pg: pg_initDb,
             debug: options.debug,
+            args: options.initdbArgs,
             wasmModule: options.initdbWasmModule,
           })
 

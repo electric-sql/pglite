@@ -69,6 +69,22 @@ function shiftInstance(
 }
 
 /**
+ * Functions of the main module that are wrapped at link time (-Wl,--wrap=f)
+ * are exported as `__wrap_f` only. The glue resolves what the extensions
+ * import against these exports: give them the wrapper under the name `f`.
+ */
+function exposeWrapped(instance: WebAssembly.Instance): WebAssembly.Instance {
+  const wrapped = Object.keys(instance.exports).filter(
+    (name) =>
+      name.startsWith('__wrap_') && !(name.slice(7) in instance.exports),
+  )
+  if (wrapped.length === 0) return instance
+  const exports: Record<string, any> = { ...instance.exports }
+  for (const name of wrapped) exports[name.slice(7)] = exports[name]
+  return { exports } as WebAssembly.Instance
+}
+
+/**
  * @param memoryDelta when set, the instance is placed this many bytes higher
  * in the memory. Used to have several instances in one WebAssembly.Memory.
  */
@@ -86,8 +102,9 @@ export async function instantiateWasm(
   const result = await instantiate(eximports, moduleUrl, module)
   if (memoryDelta) {
     result.instance = shiftInstance(result.instance, memoryDelta)
-    result.exports = result.instance.exports
   }
+  result.instance = exposeWrapped(result.instance)
+  result.exports = result.instance.exports
   return result
 }
 

@@ -19,6 +19,8 @@
  * messages are fetched synchronously (receiveMessageOnPort).
  */
 import * as wt from 'worker_threads'
+import { spawnSync } from 'node:child_process'
+import { constants as osConstants } from 'node:os'
 import { pglUtils } from '@electric-sql/pglite-utils'
 import PostgresModFactory, {
   fixLongjmpStateForExtensions,
@@ -43,8 +45,15 @@ const initdbExePath = '/pglite/bin/initdb'
 const POLLIN = 0x001
 const POLLOUT = 0x004
 const POLLFD_SIZE = 8
+// <sys/socket.h>, <errno.h>
+const AF_UNIX = 1
+const AF_INET = 2
+const AF_INET6 = 10
+const EAFNOSUPPORT = 97
 // what pgl_recv() takes for "nothing to read for now"
 const RECV_WOULD_BLOCK = -2
+// what pgl_send() takes for "the peer closed the connection"
+const SEND_BROKEN_PIPE = -3
 // longest sleep without looking around
 const MAX_SLEEP_MS = 10_000
 
@@ -78,14 +87,49 @@ let clientKnowsWeAreIdle = false
 // the client closed the connection
 let clientGone = false
 
+// Outgoing connections (libpq inside the server: the walreceiver, dblink,
+// postgres_fdw...), by descriptor. The OS, in the main thread, owns the
+// real socket; what it received waits here until Postgres reads it.
+interface OutgoingSocket {
+  id: number
+  chunks: Uint8Array[]
+  chunkOffset: number
+  // undefined until the OS answers
+  errno?: number
+  ended: boolean
+}
+const outgoing = new Map<number, OutgoingSocket>()
+let lastOutgoingId = 0
+
+function outgoingById(id: number): OutgoingSocket | undefined {
+  for (const socket of outgoing.values()) {
+    if (socket.id === id) return socket
+  }
+  return undefined
+}
+
 function onOsMessage(
   message: OsMessage,
 ): { id: number; result: number } | null {
-  if (message.type === 'reply') {
-    return message
-  }
-  if (message.type === 'connect') {
-    pendingConnects++
+  switch (message.type) {
+    case 'reply':
+      return message
+    case 'connect':
+      pendingConnects++
+      break
+    case 'sock-opened': {
+      const socket = outgoingById(message.id)
+      if (socket) socket.errno = message.errno
+      break
+    }
+    case 'sock-data':
+      outgoingById(message.id)?.chunks.push(message.data)
+      break
+    case 'sock-end': {
+      const socket = outgoingById(message.id)
+      if (socket) socket.ended = true
+      break
+    }
   }
   return null
 }
@@ -174,7 +218,9 @@ function deliverSignals() {
 }
 
 // setitimer(): the alarm is raised by the process itself when it looks
-// around (a sleeping worker has no running timers)
+// around (a sleeping worker has no running timers). The OS, which has
+// timers, makes it look around when the time has come: a process that is
+// computing would not notice.
 let alarmAt = 0
 function checkAlarm() {
   if (alarmAt && performance.now() >= alarmAt) {
@@ -204,8 +250,25 @@ const os: ProcessOS = {
     return p.setSignalHandler(signum, handler)
   },
   system(_proc, command) {
-    log(`Postgres tried to execute ${command}, returning 1.`)
-    return 1
+    // archive_command, restore_command and the like: run by the host's
+    // shell, in the database directory (the server's working directory)
+    const done = spawnSync('/bin/sh', ['-c', command], {
+      cwd: d.dataDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    for (const out of [done.stdout, done.stderr]) {
+      const text = out?.toString().trimEnd()
+      if (text) log(text, true)
+    }
+    if (done.error) {
+      log(`could not execute "${command}": ${done.error.message}`, true)
+      return 127 << 8
+    }
+    // a wait status, as system() returns it
+    if (done.signal) {
+      return osConstants.signals[done.signal] ?? SIGKILL
+    }
+    return ((done.status ?? 1) & 0xff) << 8
   },
   popen(p, command, mode) {
     if (command.startsWith('locale -a') && mode === 'r') {
@@ -226,6 +289,13 @@ const os: ProcessOS = {
     return 0
   },
   close(p, fd) {
+    const socket = outgoing.get(fd)
+    if (socket) {
+      outgoing.delete(fd)
+      toOs({ type: 'sock-close', id: socket.id })
+      // the process closes the descriptor itself
+      return -1
+    }
     // A child closes descriptors it got from the postmaster by number (the
     // pipe on which the postmaster is watched, its client socket). They are
     // not open here: every process has its own descriptors.
@@ -305,6 +375,13 @@ function poll(fdsPtr: number, nfds: number, timeout: number): number {
       let revents = 0
       if (fd >= 0 && fd === deathFd) {
         // never ready
+      } else if (fd >= 0 && outgoing.has(fd)) {
+        const socket = outgoing.get(fd)!
+        if (events & POLLIN) {
+          // (an end of file is something to read too)
+          if (socket.chunks.length > 0 || socket.ended) revents |= POLLIN
+        }
+        if (events & POLLOUT) revents |= POLLOUT
       } else if (fd >= 0 && fd === clientSock) {
         if (events & POLLIN) {
           // (an end of file is something to read too)
@@ -347,15 +424,41 @@ function poll(fdsPtr: number, nfds: number, timeout: number): number {
   }
 }
 
-/** recv() on the client socket of a backend. Never waits: poll() does. */
-function recv(_fd: number, ptr: number, maxLength: number, _flags: number) {
+/**
+ * recv() on the client socket of a backend, or on an outgoing connection.
+ * Never waits: poll() does.
+ */
+function recv(fd: number, ptr: number, maxLength: number, _flags: number) {
   ptr >>>= 0
   drainPorts()
+  const heap = proc.Module.HEAPU8
+  const socket = outgoing.get(fd)
+  if (socket) {
+    if (socket.chunks.length === 0) {
+      // 0: end of file, the peer closed the connection
+      return socket.ended ? 0 : RECV_WOULD_BLOCK
+    }
+    let copied = 0
+    while (copied < maxLength && socket.chunks.length > 0) {
+      const chunk = socket.chunks[0]
+      const n = Math.min(maxLength - copied, chunk.length - socket.chunkOffset)
+      heap.set(
+        chunk.subarray(socket.chunkOffset, socket.chunkOffset + n),
+        ptr + copied,
+      )
+      copied += n
+      socket.chunkOffset += n
+      if (socket.chunkOffset === chunk.length) {
+        socket.chunks.shift()
+        socket.chunkOffset = 0
+      }
+    }
+    return copied
+  }
   if (!clientBytesAvailable()) {
     // 0: end of file, the client closed the connection
     return clientGone ? 0 : RECV_WOULD_BLOCK
   }
-  const heap = proc.Module.HEAPU8
   let copied = 0
   while (copied < maxLength && clientChunks.length > 0) {
     const chunk = clientChunks[0]
@@ -374,12 +477,72 @@ function recv(_fd: number, ptr: number, maxLength: number, _flags: number) {
   return copied
 }
 
-/** send() on the client socket of a backend */
-function send(_fd: number, ptr: number, length: number, _flags: number) {
+/** send() on the client socket of a backend, or on an outgoing connection */
+function send(fd: number, ptr: number, length: number, _flags: number) {
   ptr >>>= 0
   const data = proc.Module.HEAPU8.slice(ptr, ptr + length)
+  const socket = outgoing.get(fd)
+  if (socket) {
+    if (socket.ended) return SEND_BROKEN_PIPE
+    toOs({ type: 'sock-data', id: socket.id, data })
+    return length
+  }
   clientPort?.postMessage({ type: 'data', data } satisfies ClientMessage)
   return length
+}
+
+/**
+ * connect(): the OS makes the connection, with a socket of the host, and
+ * we wait for it. The address is a sockaddr_un, sockaddr_in or
+ * sockaddr_in6.
+ * @returns 0, or the errno of the failure
+ */
+function connect(fd: number, addrPtr: number, _addrLength: number): number {
+  addrPtr >>>= 0
+  const mod = proc.Module
+  const heap = mod.HEAPU8
+  const family = heap[addrPtr] | (heap[addrPtr + 1] << 8)
+  const id = ++lastOutgoingId
+  const request: OsRequest = { type: 'sock-open', id }
+  if (family === AF_UNIX) {
+    request.path = mod.UTF8ToString(addrPtr + 2)
+  } else if (family === AF_INET || family === AF_INET6) {
+    // the port is in network byte order
+    request.port = (heap[addrPtr + 2] << 8) | heap[addrPtr + 3]
+    if (family === AF_INET) {
+      request.host = Array.from(heap.subarray(addrPtr + 4, addrPtr + 8)).join(
+        '.',
+      )
+    } else {
+      const groups: string[] = []
+      for (let i = 0; i < 16; i += 2) {
+        groups.push(
+          ((heap[addrPtr + 8 + i] << 8) | heap[addrPtr + 9 + i]).toString(16),
+        )
+      }
+      request.host = groups.join(':')
+    }
+  } else {
+    return EAFNOSUPPORT
+  }
+  const socket: OutgoingSocket = {
+    id,
+    chunks: [],
+    chunkOffset: 0,
+    ended: false,
+  }
+  outgoing.set(fd, socket)
+  toOs(request)
+  while (socket.errno === undefined) {
+    const seen = table.wakeValue(slot)
+    drainPorts()
+    if (socket.errno !== undefined) break
+    table.sleep(slot, seen, MAX_SLEEP_MS)
+  }
+  if (socket.errno !== 0) {
+    outgoing.delete(fd)
+  }
+  return socket.errno
 }
 
 // ---------- start ----------
@@ -413,9 +576,16 @@ async function main(): Promise<number> {
           high: imports.env.__stack_high,
         }
       }
+      // The clock of the glue has a resolution of one millisecond
+      // (Date.now()). Two things done one after the other then often get
+      // the same timestamp, where Postgres on other platforms can tell
+      // them apart.
+      imports.env.emscripten_date_now = () =>
+        performance.timeOrigin + performance.now()
       // timers, see checkAlarm()
       imports.env._setitimer_js = (_which: number, timeoutMs: number) => {
         alarmAt = timeoutMs > 0 ? performance.now() + timeoutMs : 0
+        toOs({ type: 'alarm', ms: timeoutMs > 0 ? timeoutMs : 0 })
         return 0
       }
       pglUtils
@@ -457,6 +627,15 @@ async function main(): Promise<number> {
           anyMod._pgl_set_heap_limit(memoryBase + OS.PROCESS_SIZE)
           proc.init(m, os)
           anyMod._pgl_set_poll_fn(m.addFunction(poll, 'ipii'))
+          // Signals and alarms while the process computes: Postgres' check
+          // for interrupts comes here first (see pglitec_launch.c)
+          anyMod._pgl_set_interrupts_fn(
+            m.addFunction(() => {
+              checkAlarm()
+              deliverSignals()
+            }, 'v'),
+          )
+          table.setInterruptFlag(slot, anyMod._hlp_interrupt_pending_addr())
           fixLongjmpStateForExtensions(m)
           if (!isPostmaster) {
             // what read() on the postmaster death pipe answers
@@ -471,6 +650,7 @@ async function main(): Promise<number> {
               ),
             )
           }
+          anyMod._pgl_set_connect_fn(m.addFunction(connect, 'iipi'))
           anyMod._pgl_set_recv_fn(m.addFunction(recv, 'iipii'))
           anyMod._pgl_set_send_fn(m.addFunction(send, 'iipii'))
         }
@@ -486,6 +666,11 @@ async function main(): Promise<number> {
         m.ENV.TZ = 'UTC'
         m.ENV.PGTZ = 'UTC'
         m.ENV.PGCLIENTENCODING = 'UTF8'
+        // where libpq inside the server connects by default (dblink,
+        // postgres_fdw...): inherited from the host, as a server does
+        for (const name of ['PGHOST', 'PGPORT']) {
+          if (process.env[name]) m.ENV[name] = process.env[name]
+        }
       },
       (m: PostgresMod) => {
         m.FS.chmod('/home/postgres/.pgpass', 0o0600)
@@ -547,4 +732,11 @@ main()
   .catch((e) => {
     log(`process ${d.pid} failed to start: ${e?.stack ?? e}`, true)
     toOs({ type: 'exit', status: 71 })
+  })
+  .finally(() => {
+    // The thread must not end by itself now: what it has just posted (its
+    // exit status, the last bytes for its client) can be lost when it does,
+    // and the OS would take the end of the thread for a crash. The OS
+    // terminates the thread when it gets the exit status.
+    setInterval(() => {}, 1 << 30)
   })

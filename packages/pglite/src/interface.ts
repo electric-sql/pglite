@@ -106,6 +106,11 @@ export interface PGliteOptions<TExtensions extends Extensions = Extensions> {
   initialMemory?: number
   pgliteWasmModule?: WebAssembly.Module
   initdbWasmModule?: WebAssembly.Module
+  /**
+   * More arguments for initdb, when the database is created: for example
+   * `['--wal-segsize=1']` or `['--data-checksums']`.
+   */
+  initdbArgs?: string[]
   fsBundle?: Blob | File
   parsers?: ParserOptions
   serializers?: SerializerOptions

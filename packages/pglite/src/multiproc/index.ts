@@ -16,7 +16,9 @@
  */
 import * as wt from 'worker_threads'
 import * as fs from 'fs'
+import * as net from 'net'
 import * as path from 'path'
+import { constants as osConstants } from 'os'
 
 type Worker = wt.Worker
 type MessagePort = wt.MessagePort
@@ -58,7 +60,44 @@ export interface WorkerPostmasterOptions {
   username?: string
   /** Parameters of the postmaster, replacing the default ones */
   startParams?: string[]
+  /**
+   * Called with what the server writes to its log (stderr of the Postgres
+   * processes). Without it the log is only shown when `debug` is set.
+   */
+  log?: (text: string) => void
+  /**
+   * `create()` waits until the server has finished its recovery and accepts
+   * connections. Set to false to get the server as soon as the postmaster
+   * runs: needed for a standby, which stays in recovery. Connections made
+   * before the server accepts them are answered by Postgres itself ("the
+   * database system is starting up").
+   */
+  waitForRecovery?: boolean
+  /**
+   * The process id of the postmaster, as Postgres sees it and writes it to
+   * postmaster.pid. The other processes are numbered from there. A server
+   * started by a tool that looks for that file (pg_ctl) gives the id of the
+   * host process here.
+   */
+  postmasterPid?: number
+  /** The process id of the first process the postmaster launches */
+  firstChildPid?: number
 }
+
+// errno of what can go wrong when a host socket connects (Linux / musl)
+const CONNECT_ERRNO: Record<string, number> = {
+  ENOENT: 2,
+  EACCES: 13,
+  ENETUNREACH: 101,
+  ECONNRESET: 104,
+  ETIMEDOUT: 110,
+  ECONNREFUSED: 111,
+  EHOSTUNREACH: 113,
+}
+const ECONNREFUSED = 111
+
+// call stack of the thread of a process, see #spawn
+const WORKER_STACK_MB = 64
 
 /** A session waiting for the postmaster to start its backend */
 interface PendingSession {
@@ -76,6 +115,10 @@ class ProcessHandle extends PostgresProcess {
   readonly #table: ProcessTable
   readonly #views: { HEAPU8: Uint8Array; HEAP32: Int32Array }
   exited = false
+  // its outgoing connections: the sockets of the host, by the id it gave
+  readonly sockets = new Map<number, net.Socket>()
+  // its running timer (setitimer)
+  alarm?: NodeJS.Timeout
   // called when the process is gone, with its exit status
   onExit: Array<(status: number) => void> = []
 
@@ -170,6 +213,10 @@ export class WorkerPostmaster implements AsyncDisposable {
   #closed = false
   #whenReady: { resolve: () => void; reject: (e: Error) => void } | undefined
   #sessionMutex = new Mutex()
+  #whenExited!: { resolve: (status: number) => void }
+  readonly #exited = new Promise<number>((resolve) => {
+    this.#whenExited = { resolve }
+  })
 
   private constructor(
     dataDir: string,
@@ -224,6 +271,30 @@ export class WorkerPostmaster implements AsyncDisposable {
 
   get closed(): boolean {
     return this.#closed
+  }
+
+  /** Resolves with the exit status of the postmaster once it is gone */
+  get exited(): Promise<number> {
+    return this.#exited
+  }
+
+  /**
+   * Send a signal to the postmaster, as `kill` or pg_ctl do: 'SIGHUP' to
+   * reload the configuration, 'SIGUSR1' after writing a promote file,
+   * 'SIGTERM', 'SIGINT' or 'SIGQUIT' for a smart, fast or immediate
+   * shutdown. With `pid`, the signal goes to that process of the server.
+   */
+  signal(signal: NodeJS.Signals, pid?: number) {
+    const signum = osConstants.signals[signal]
+    const target =
+      pid === undefined ? this.#postmaster : this.#processes.get(pid)
+    if (!target || target.exited || !signum) return
+    if (signal === 'SIGKILL') {
+      // not something the process handles itself
+      this.#onExit(target, 137)
+    } else {
+      this.#table.post(target.pid, signum)
+    }
   }
 
   #log(...args: any[]) {
@@ -282,6 +353,11 @@ export class WorkerPostmaster implements AsyncDisposable {
       new URL('./processWorker.js', import.meta.url),
       {
         workerData: descriptor,
+        // Deep recursion in Postgres is stopped by its own check of the
+        // stack depth (max_stack_depth), which only sees the stack in the
+        // memory of the process. Give the call stack of the thread room to
+        // get there before it overflows itself, which would be a crash.
+        resourceLimits: { stackSizeMb: WORKER_STACK_MB },
         transferList: args.clientPort ? [port2, args.clientPort] : [port2],
         name: `postgres ${args.kind} ${pid}`,
       },
@@ -330,15 +406,41 @@ export class WorkerPostmaster implements AsyncDisposable {
         break
       }
       case 'log':
-        if (this.debug > 0) {
+        if (this.#options.log) {
+          this.#options.log(message.text)
+        } else if (this.debug > 0) {
           if (message.error) console.error(message.text)
           else console.debug(message.text)
         }
         break
+      case 'alarm':
+        clearTimeout(proc.alarm)
+        proc.alarm = undefined
+        if (message.ms > 0) {
+          proc.alarm = setTimeout(() => {
+            if (!proc.exited) this.#table.interrupt(proc.slot)
+          }, message.ms)
+          proc.alarm.unref()
+        }
+        break
+      case 'sock-open':
+        this.#openSocket(proc, message)
+        break
+      case 'sock-data':
+        proc.sockets.get(message.id)?.write(message.data)
+        break
+      case 'sock-close':
+        proc.sockets.get(message.id)?.destroy()
+        proc.sockets.delete(message.id)
+        break
       case 'idle':
         // the postmaster has nothing to do: once the startup process is
         // done, that means it accepts connections
-        if (proc === this.#postmaster && this.#startupDone && !this.#ready) {
+        if (
+          proc === this.#postmaster &&
+          (this.#startupDone || this.#options.waitForRecovery === false) &&
+          !this.#ready
+        ) {
           this.#ready = true
           this.#whenReady?.resolve()
         }
@@ -355,6 +457,44 @@ export class WorkerPostmaster implements AsyncDisposable {
       case 'started':
         break
     }
+  }
+
+  /**
+   * A process connects to another server: with a socket of the host, whose
+   * traffic is passed on. The process waits for the answer.
+   */
+  #openSocket(
+    proc: ProcessHandle,
+    request: { id: number; path?: string; host?: string; port?: number },
+  ) {
+    const { id } = request
+    const socket =
+      request.path !== undefined
+        ? net.connect({ path: request.path })
+        : net.connect({ host: request.host, port: request.port! })
+    proc.sockets.set(id, socket)
+    let opened = false
+    const mine = () => proc.sockets.get(id) === socket && !proc.exited
+    socket.on('connect', () => {
+      opened = true
+      if (mine()) proc.send({ type: 'sock-opened', id, errno: 0 })
+    })
+    socket.on('data', (data) => {
+      // a copy: the message is read later, by another thread
+      if (mine()) proc.send({ type: 'sock-data', id, data: new Uint8Array(data) })
+    })
+    socket.on('error', (e: NodeJS.ErrnoException) => {
+      if (!mine()) return
+      if (!opened) {
+        proc.sockets.delete(id)
+        const errno = CONNECT_ERRNO[e.code ?? ''] ?? ECONNREFUSED
+        proc.send({ type: 'sock-opened', id, errno })
+      }
+      // after that 'close' follows
+    })
+    socket.on('close', () => {
+      if (mine() && opened) proc.send({ type: 'sock-end', id })
+    })
   }
 
   /** A call made by a process to its operating system */
@@ -408,6 +548,9 @@ export class WorkerPostmaster implements AsyncDisposable {
     proc.exited = true
     this.#log(`process ${proc.pid} (${proc.kind}) exited with status ${status}`)
 
+    clearTimeout(proc.alarm)
+    for (const socket of proc.sockets.values()) socket.destroy()
+    proc.sockets.clear()
     proc.port.close()
     void proc.worker.terminate()
     this.#processes.delete(proc.pid)
@@ -439,6 +582,7 @@ export class WorkerPostmaster implements AsyncDisposable {
       }
       this.#ready = false
       this.#closed = true
+      this.#whenExited.resolve(status)
     }
   }
 
@@ -446,12 +590,18 @@ export class WorkerPostmaster implements AsyncDisposable {
     const ready = new Promise<void>((resolve, reject) => {
       this.#whenReady = { resolve, reject }
     })
+    if (this.#options.postmasterPid) {
+      this.#os.nextPid = this.#options.postmasterPid
+    }
     this.#postmaster = this.#spawn({
       role: 'postmaster',
       childType: PostgresProcess.PostmasterChildType,
       kind: 'postmaster',
       parentPid: 0,
     })
+    if (this.#options.firstChildPid) {
+      this.#os.nextPid = this.#options.firstChildPid
+    }
     await ready
   }
 

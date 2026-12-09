@@ -11,6 +11,10 @@ import { OS } from '../processUtils.js'
  *   pending  bit n set: signal n was sent and is not handled yet
  *   wake     changes whenever the process has a reason to look around;
  *            a process with nothing to do sleeps on this word
+ *   flag     where the InterruptPending variable of the process is, in the
+ *            common memory. A process that is busy computing does not look
+ *            around, but Postgres checks that variable all the time: it is
+ *            set together with `pending` (see pglitec_launch.c).
  *
  * The record of a process is found from where the process lives in the
  * common memory (see OS in processUtils.ts): both use the same index.
@@ -19,6 +23,7 @@ const ENTRY_WORDS = 4
 const PID = 0
 const PENDING = 1
 const WAKE = 2
+const FLAG = 3
 
 // signal numbers (Linux / musl)
 export const SIGINT = 2
@@ -30,8 +35,11 @@ export const SIGCHLD = 17
 
 export class ProcessTable {
   readonly #words: Int32Array
+  // the whole common memory
+  readonly #memory: Int32Array
 
   constructor(memory: WebAssembly.Memory) {
+    this.#memory = new Int32Array(memory.buffer)
     this.#words = new Int32Array(
       memory.buffer,
       OS.PCB_BASE,
@@ -48,6 +56,7 @@ export class ProcessTable {
     const e = slot * ENTRY_WORDS
     Atomics.store(this.#words, e + PENDING, 0)
     Atomics.store(this.#words, e + WAKE, 0)
+    Atomics.store(this.#words, e + FLAG, 0)
     Atomics.store(this.#words, e + PID, pid)
   }
 
@@ -78,8 +87,24 @@ export class ProcessTable {
     const slot = this.#find(pid)
     if (slot === -1) return false
     Atomics.or(this.#words, slot * ENTRY_WORDS + PENDING, 1 << signum)
-    this.wake(slot)
+    this.interrupt(slot)
     return true
+  }
+
+  /** Where the InterruptPending variable of the process is */
+  setInterruptFlag(slot: number, address: number) {
+    Atomics.store(this.#words, slot * ENTRY_WORDS + FLAG, address)
+  }
+
+  /**
+   * Make the process look around: now if it sleeps, at its next check for
+   * interrupts if it is computing.
+   */
+  interrupt(slot: number) {
+    // (an address above 2 GB reads as a negative number)
+    const address = Atomics.load(this.#words, slot * ENTRY_WORDS + FLAG) >>> 0
+    if (address) Atomics.store(this.#memory, address >>> 2, 1)
+    this.wake(slot)
   }
 
   /** The signals sent to the process since the last call, as a bit mask */
@@ -155,11 +180,21 @@ export type OsRequest =
   | { type: 'idle' }
   | { type: 'log'; text: string; error: boolean }
   | { type: 'terminate'; pid: number }
+  // setitimer(): interrupt the process in `ms` milliseconds (0: not anymore)
+  | { type: 'alarm'; ms: number }
+  // outgoing connections: the OS owns the real socket, see OutgoingSockets
+  | { type: 'sock-open'; id: number; path?: string; host?: string; port?: number }
+  | { type: 'sock-data'; id: number; data: Uint8Array }
+  | { type: 'sock-close'; id: number }
 
 /** OS -> worker */
 export type OsMessage =
   | { type: 'reply'; id: number; result: number }
   | { type: 'connect' }
+  // outgoing connections: connected (errno 0) or not, received, closed
+  | { type: 'sock-opened'; id: number; errno: number }
+  | { type: 'sock-data'; id: number; data: Uint8Array }
+  | { type: 'sock-end'; id: number }
 
 /** client <-> backend */
 export type ClientMessage =
