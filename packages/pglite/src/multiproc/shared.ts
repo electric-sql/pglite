@@ -183,7 +183,13 @@ export type OsRequest =
   // setitimer(): interrupt the process in `ms` milliseconds (0: not anymore)
   | { type: 'alarm'; ms: number }
   // outgoing connections: the OS owns the real socket, see OutgoingSockets
-  | { type: 'sock-open'; id: number; path?: string; host?: string; port?: number }
+  | {
+      type: 'sock-open'
+      id: number
+      path?: string
+      host?: string
+      port?: number
+    }
   | { type: 'sock-data'; id: number; data: Uint8Array }
   | { type: 'sock-close'; id: number }
 

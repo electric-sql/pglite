@@ -481,7 +481,8 @@ export class WorkerPostmaster implements AsyncDisposable {
     })
     socket.on('data', (data) => {
       // a copy: the message is read later, by another thread
-      if (mine()) proc.send({ type: 'sock-data', id, data: new Uint8Array(data) })
+      if (mine())
+        proc.send({ type: 'sock-data', id, data: new Uint8Array(data) })
     })
     socket.on('error', (e: NodeJS.ErrnoException) => {
       if (!mine()) return
