@@ -17,9 +17,12 @@ import type {
   PGliteInterface,
   PGliteInterfaceExtensions,
   PGliteOptions,
+  QueryOptions,
+  Results,
   Transaction,
 } from './interface.js'
 import PostgresModFactory, { type PostgresMod } from './postgresMod.js'
+import { QueryResultCache } from './queryCache.js'
 
 // Importing the source as the built version is not ESM compatible
 import { Parser as ProtocolParser, serialize } from '@electric-sql/pg-protocol'
@@ -91,6 +94,16 @@ export class PGlite
   #closing = false
   #closed = false
   #relaxedDurability = false
+  #cacheEnabled = false
+  #disableEval = false
+  private _queryCache: QueryResultCache | null = null
+  private _fsWriteEpoch = 1
+  private _dumpCache: {
+    epoch: string
+    compression: DumpTarCompressionOptions | undefined
+    doCheckpoint: boolean
+    blob: File | Blob
+  } | null = null
 
   readonly waitReady: Promise<void>
 
@@ -217,6 +230,12 @@ export class PGlite
     // Enable relaxed durability if requested
     if (options?.relaxedDurability !== undefined) {
       this.#relaxedDurability = options.relaxedDurability
+    }
+    if (options?.disableEval === true) {
+      this.#disableEval = true
+    }
+    if (options?.cache === true) {
+      this.#cacheEnabled = true
     }
 
     // Save the extensions for later use
@@ -668,6 +687,23 @@ export class PGlite
     })
     this.#setPGliteActive()
 
+    if (
+      this.#cacheEnabled &&
+      this.mod?._pgl_get_cache_epoch &&
+      this.mod?._pgl_get_last_query_cacheable &&
+      this.mod?._pgl_get_tx_state
+    ) {
+      const mod = this.mod
+      this._queryCache = new QueryResultCache(
+        {
+          getEpoch: () => mod._pgl_get_cache_epoch!() >>> 0,
+          lastQueryCacheable: () => mod._pgl_get_last_query_cacheable!() !== 0,
+          txState: () => mod._pgl_get_tx_state!(),
+        },
+        this.#disableEval,
+      )
+    }
+
     this.#ready = true
 
     if (options.username) {
@@ -877,6 +913,8 @@ export class PGlite
         this.#closing = true
       })
     })
+    this._queryCache?.clear()
+    this._dumpCache = null
 
     // Close all extensions
     for (const closeFn of this.#extensionsClose) {
@@ -1366,18 +1404,58 @@ export class PGlite
    * loaded copy may jump ahead by up to 32 values.
    * @returns The tarball as a File object where available, and fallback to a Blob
    */
+  protected override _cacheGet<T>(
+    query: string,
+    params: any[],
+    options?: QueryOptions,
+  ): Results<T> | undefined {
+    return this._queryCache?.get<T>(query, params, options)
+  }
+
+  protected override _cacheAfterQuery<T>(
+    query: string,
+    params: any[],
+    res: Results<T>,
+    options?: QueryOptions,
+  ): Results<T> {
+    return this._queryCache
+      ? this._queryCache.afterQuery(query, params, res, options)
+      : res
+  }
+
+  #getDumpEpoch(): string {
+    return `${this._queryCache?.getWriteEpoch() ?? 0}:${this._fsWriteEpoch}`
+  }
+
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
     doCheckpoint = true,
   ): Promise<File | Blob> {
-    const data = await this.#queryMutex.runExclusive(async () => {
+    return await this.#queryMutex.runExclusive(async () => {
       await this._checkReady() // a concurrent close() may have run first
+      const dumpEpoch = this.#getDumpEpoch()
+      if (
+        this._queryCache &&
+        this._dumpCache &&
+        this._dumpCache.epoch === dumpEpoch &&
+        this._dumpCache.compression === compression &&
+        this._dumpCache.doCheckpoint === doCheckpoint
+      ) {
+        return this._dumpCache.blob
+      }
       if (doCheckpoint) await this.#doCheckpoint()
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
-      return this.fs!.dumpTar(dbname, compression)
+      const data = await this.fs!.dumpTar(dbname, compression)
+      if (this._queryCache) {
+        this._dumpCache = {
+          epoch: this.#getDumpEpoch(),
+          compression,
+          doCheckpoint,
+          blob: data,
+        }
+      }
+      return data
     })
-
-    return data
   }
 
   /**
@@ -1500,6 +1578,8 @@ export class PGlite
   }
 
   copyToFS(filePath: string, data: Uint8Array, mode?: number) {
+    this._fsWriteEpoch++
+    this._dumpCache = null
     copyToFS(this.mod!.FS, filePath, data, mode)
   }
 }

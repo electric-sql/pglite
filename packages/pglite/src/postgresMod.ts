@@ -49,6 +49,9 @@ export interface PostgresMod
   _IsTransactionBlock: () => number
   _pgl_setPGliteActive: (newValue: number) => number
   _pgl_startPGlite: () => void
+  _pgl_get_cache_epoch?: () => number
+  _pgl_get_last_query_cacheable?: () => number
+  _pgl_get_tx_state?: () => number
   _pgl_getMyProcPort: () => number
   _pgl_sendConnData: () => void
   ENV: any
