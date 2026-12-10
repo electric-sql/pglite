@@ -41,7 +41,6 @@ export abstract class BasePGlite
 
   // # Private properties:
   #inTransaction = false
-  #txAborted = false
 
   // # Abstract methods:
 
@@ -267,10 +266,6 @@ export abstract class BasePGlite
   ): Results<T> {
     return res
   }
-  protected _cacheOnExec(_query: string): void {}
-  protected _isInTransaction(): boolean {
-    return this.#inTransaction
-  }
 
   async #runQuery<T>(
     query: string,
@@ -278,11 +273,9 @@ export abstract class BasePGlite
     options?: QueryOptions,
   ): Promise<Results<T>> {
     return await this._runExclusiveQuery(async () => {
-      if (!this.#txAborted) {
-        const cached = this._cacheGet<T>(query, params, options)
-        if (cached !== undefined) {
-          return cached
-        }
+      const cached = this._cacheGet<T>(query, params, options)
+      if (cached !== undefined) {
+        return cached
       }
       // We need to parse, bind and execute a query with parameters
       this.#log('runQuery', query, params, options)
@@ -334,9 +327,6 @@ export abstract class BasePGlite
           )),
         ]
       } catch (e) {
-        if (this._isInTransaction()) {
-          this.#txAborted = true
-        }
         if (e instanceof DatabaseError) {
           const pgError = makePGliteError({ e, options, params, query })
           throw pgError
@@ -350,7 +340,6 @@ export abstract class BasePGlite
           )),
         )
       }
-      this.#txAborted = false
 
       await this._cleanupBlob()
       if (!this.#inTransaction) {
@@ -389,9 +378,6 @@ export abstract class BasePGlite
           options,
         )
       } catch (e) {
-        if (this._isInTransaction()) {
-          this.#txAborted = true
-        }
         if (e instanceof DatabaseError) {
           const pgError = makePGliteError({
             e,
@@ -403,7 +389,6 @@ export abstract class BasePGlite
         }
         throw e
       } finally {
-        this._cacheOnExec(query)
         results.push(
           ...(await this.#execProtocolNoSync(
             serializeProtocol.sync(),
@@ -411,7 +396,6 @@ export abstract class BasePGlite
           )),
         )
       }
-      this.#txAborted = false
       this._cleanupBlob()
       if (!this.#inTransaction) {
         await this.syncToFs()

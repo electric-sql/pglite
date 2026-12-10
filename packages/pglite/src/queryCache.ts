@@ -1,41 +1,11 @@
 import type { QueryOptions, Results } from './interface.js'
 
-const READ_ONLY_RE = /^\s*(?:SELECT|WITH|VALUES|TABLE|SHOW)\b/i
-const HAS_FROM_RE = /\bFROM\b/i
-const WRITE_IN_CTE_RE =
-  /\b(?:INSERT|UPDATE|DELETE|MERGE|FOR\s+(?:NO\s+KEY\s+)?(?:UPDATE|KEY\s+SHARE|SHARE))\b/i
-const WRITE_TBL_RE =
-  /^\s*(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?|DELETE\s+FROM(?:\s+ONLY)?|TRUNCATE(?:\s+TABLE)?(?:\s+ONLY)?)\s+(?:(?:"\w+"|\w+)\.)?(?:"(\w+)"|(\w+))(?=\s|;|\(|$)/i
-const DDL_RE =
-  /^\s*(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|CLUSTER|GRANT|REVOKE|SET|RESET|DISCARD|LISTEN|UNLISTEN|LOAD|PREPARE|DEALLOCATE|COMMENT|SECURITY|REFRESH|DO)\b/i
-const DDL_ANY_RE =
-  /\b(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|SET|RESET|DISCARD|set_config)\b|(?:^|;)\s*DO\b/i
-const SESSION_MUTATING_RE = /\bset_config\b/i
-const WRITE_FUNC_OR_INTO_RE =
-  /\b(?:(?:next|set)val|lo_(?:create|creat|open|write|unlink|import|from_bytea|put|truncate|truncate64)|setseed|pg_(?:try_)?advisory_(?:lock|unlock)\w*|INTO)\b/i
-const VOLATILE_RE =
-  /\b(?:random(?:_normal)?|setseed|now|(?:clock|statement|transaction)_timestamp|timeofday|current_(?:timestamp|date|time|setting|schemas?|user|role)|session_user|local(?:time|timestamp)|age|(?:next|curr|last|set)val|txid_current(?:_if_assigned)?|pg_current_(?:xact_id(?:_if_assigned)?|wal_|snapshot)|pg_last_wal_|gen_random_uuid|uuid_generate|uuidv[47]|pg_(?:sleep|notify|prepared_statements|(?:try_)?advisory_(?:lock|unlock)\w*)|lo_|set_config)\b/i
-const FUNC_CALL_RE = /[a-zA-Z_]\w*\s*\(/
-const MULTI_TABLE_OR_COMPLEX_RE =
-  /\b(?:JOIN|UNION|INTERSECT|EXCEPT|WITH|LATERAL|VALUES)\b|\(\s*(?:\/\*[\s\S]*?\*\/\s*|--[^\n]*\n\s*)*SELECT\b/i
-const SINGLE_TABLE_SELECT_RE =
-  /^\s*SELECT\b[\s\S]*?\bFROM\s+(?:(?:"?public"?\.)?"?([a-zA-Z_]\w*)"?)(?:\s+(?:AS\s+)?[a-zA-Z_]\w*)?(?=\s+(?:WHERE|ORDER|GROUP|HAVING|LIMIT|OFFSET|FETCH|FOR)\b|\s*;?\s*$)/i
-const VIEW_OR_TRIGGER_OR_FK_RE =
-  /\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:TEMP(?:ORARY)?|MATERIALIZED)\s+)?(?:VIEW|CONSTRAINT\s+TRIGGER|TRIGGER|FUNCTION|PROCEDURE|RULE)|INHERITS\b|PARTITION\s+OF\b|REFERENCES\b|ON\s+(?:DELETE|UPDATE)\s+(?:CASCADE|SET\s+(?:NULL|DEFAULT)))\b/i
-
 const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 type RowsCloner = (rows: Record<string, any>[]) => Record<string, any>[]
 const clonerCache = new Map<string, RowsCloner>()
 let evalSupported: boolean | null = null
-let evalDisabled = false
-
-export function setCacheEvalDisabled(disabled: boolean): void {
-  if (disabled && !evalDisabled) clonerCache.clear()
-  evalDisabled = disabled
-}
 
 function checkEval(): boolean {
-  if (evalDisabled) return false
   if (evalSupported === null) {
     try {
       new Function('return 0')
@@ -72,7 +42,16 @@ function setProp(obj: Record<string, any>, k: string, value: any): void {
   else obj[k] = value
 }
 
-function getRowsCloner(names: string[]): RowsCloner {
+function getRowsCloner(names: string[], disableEval: boolean): RowsCloner {
+  if (disableEval) {
+    const cols = names.slice()
+    return (src: Record<string, any>[]) =>
+      src.map((r) => {
+        const obj: Record<string, any> = {}
+        for (let i = 0; i < cols.length; i++) setProp(obj, cols[i], r[cols[i]])
+        return obj
+      })
+  }
   const key =
     names.length === 1
       ? '1:' + names[0]
@@ -101,25 +80,6 @@ function getRowsCloner(names: string[]): RowsCloner {
   return fn
 }
 
-function stripLeadingSqlComments(sql: string): string {
-  let i = 0
-  const len = sql.length
-  while (i < len) {
-    const c = sql.charCodeAt(i)
-    if (c <= 32) i++
-    else if (c === 45 && sql.charCodeAt(i + 1) === 45) {
-      const nl = sql.indexOf('\n', i + 2)
-      if (nl === -1) return ''
-      i = nl + 1
-    } else if (c === 47 && sql.charCodeAt(i + 1) === 42) {
-      const end = sql.indexOf('*/', i + 2)
-      if (end === -1) return ''
-      i = end + 2
-    } else break
-  }
-  return i === 0 ? sql : sql.slice(i)
-}
-
 function buildParamKey(params: any[]): string | number | null {
   const n = params.length
   if (n === 1) {
@@ -142,13 +102,7 @@ function buildParamKey(params: any[]): string | number | null {
   return k
 }
 
-interface CacheMeta {
-  isDDL: boolean
-  isReadOnly: boolean
-  isCacheable: boolean
-  isTableFree: boolean
-  readTable: string | null
-  writeTable: string | null
+interface CacheEntry {
   rowsCloner: RowsCloner | null
   hasObjects: boolean
   cachedRes?: Results<any>
@@ -169,20 +123,67 @@ function isCacheableOptions(options?: QueryOptions): boolean {
   )
 }
 
-function hasObjectValue(rows: any[]): boolean {
+function isSupportedObject(v: any): boolean {
+  if (v === null || typeof v !== 'object') return true
+  if (v instanceof Date || v instanceof RegExp || ArrayBuffer.isView(v)) {
+    return true
+  }
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      if (!isSupportedObject(v[i])) return false
+    }
+    return true
+  }
+  if (v instanceof Map) {
+    for (const [mk, mv] of v) {
+      if (!isSupportedObject(mk) || !isSupportedObject(mv)) return false
+    }
+    return true
+  }
+  if (v instanceof Set) {
+    for (const sv of v) {
+      if (!isSupportedObject(sv)) return false
+    }
+    return true
+  }
+  const proto = Object.getPrototypeOf(v)
+  if (proto !== Object.prototype && proto !== null) return false
+  for (const k in v) {
+    if (
+      Object.prototype.hasOwnProperty.call(v, k) &&
+      !isSupportedObject(v[k])
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Inspects row values:
+ * - 0: primitives only (fast flat cloner)
+ * - 1: contains supported mutable objects (deep cloner)
+ * - 2: contains unsupported class/host object (skip caching)
+ */
+function inspectRows(rows: any[]): 0 | 1 | 2 {
+  let hasObj = false
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]
     for (const k in r) {
       const v = r[k]
-      if (v !== null && typeof v === 'object') return true
+      if (v !== null && typeof v === 'object') {
+        if (!isSupportedObject(v)) return 2
+        hasObj = true
+      }
     }
   }
-  return false
+  return hasObj ? 1 : 0
 }
 
 function cloneValue(v: any): any {
   if (v === null || typeof v !== 'object') return v
   if (v instanceof Date) return new Date(v.getTime())
+  if (v instanceof RegExp) return new RegExp(v.source, v.flags)
   if (Array.isArray(v)) {
     const len = v.length
     const out = new Array(len)
@@ -193,6 +194,16 @@ function cloneValue(v: any): any {
     return new (v.constructor as any)(
       v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength),
     )
+  }
+  if (v instanceof Map) {
+    const out = new Map()
+    for (const [mk, mv] of v) out.set(cloneValue(mk), cloneValue(mv))
+    return out
+  }
+  if (v instanceof Set) {
+    const out = new Set()
+    for (const sv of v) out.add(cloneValue(sv))
+    return out
   }
   const out: Record<string, any> = {}
   for (const k in v) {
@@ -212,15 +223,15 @@ function cloneRowsDeep(src: Record<string, any>[]): Record<string, any>[] {
   return out
 }
 
-function cloneResults<T>(meta: CacheMeta, src: Results<any>): Results<T> {
+function cloneResults<T>(entry: CacheEntry, src: Results<any>): Results<T> {
   const srcRows = src.rows
   const rows =
     srcRows.length === 0
       ? []
-      : meta.hasObjects
+      : entry.hasObjects
         ? cloneRowsDeep(srcRows)
-        : meta.rowsCloner
-          ? meta.rowsCloner(srcRows)
+        : entry.rowsCloner
+          ? entry.rowsCloner(srcRows)
           : srcRows.map((r) => ({ ...r }))
   const res: Results<T> = {
     rows: rows as T[],
@@ -232,80 +243,22 @@ function cloneResults<T>(meta: CacheMeta, src: Results<any>): Results<T> {
   return res
 }
 
+export interface WasmCacheHooks {
+  getEpoch(): number
+  lastQueryCacheable(): boolean
+  txState(): number
+}
+
 export class QueryResultCache {
-  private entries = new Map<string, CacheMeta>()
-  private writeEpoch = 1
-  private globalWriteEpoch = 1
-  private tableWriteEpochs = new Map<string, number>()
-  private perTableEpochsSafe = true
+  private entries = new Map<string, CacheEntry>()
+
+  constructor(
+    private hooks: WasmCacheHooks,
+    private disableEval = false,
+  ) {}
 
   getWriteEpoch(): number {
-    return this.writeEpoch
-  }
-
-  disablePerTableEpochs(): void {
-    if (!this.perTableEpochsSafe) return
-    this.perTableEpochsSafe = false
-    this.globalWriteEpoch = ++this.writeEpoch
-    this.tableWriteEpochs.clear()
-  }
-
-  private getReadEpoch(m: CacheMeta): number {
-    if (m.isTableFree) return 0
-    if (this.perTableEpochsSafe && m.readTable !== null) {
-      return this.tableWriteEpochs.get(m.readTable) ?? this.globalWriteEpoch
-    }
-    return this.writeEpoch
-  }
-
-  private classify(sql: string): CacheMeta {
-    let meta = this.entries.get(sql)
-    if (meta) return meta
-    const cleanSql = stripLeadingSqlComments(sql)
-    const isDoBlock = /^\s*DO\b/i.test(cleanSql)
-    const isDDL = DDL_RE.test(cleanSql) || SESSION_MUTATING_RE.test(cleanSql)
-    if (isDoBlock || (isDDL && VIEW_OR_TRIGGER_OR_FK_RE.test(cleanSql))) {
-      this.disablePerTableEpochs()
-    }
-    const isReadOnly =
-      !isDDL &&
-      READ_ONLY_RE.test(cleanSql) &&
-      !WRITE_IN_CTE_RE.test(cleanSql) &&
-      !WRITE_FUNC_OR_INTO_RE.test(cleanSql) &&
-      (this.perTableEpochsSafe || !FUNC_CALL_RE.test(cleanSql))
-    const isCacheable = isReadOnly && !VOLATILE_RE.test(cleanSql)
-    const isTableFree =
-      isCacheable && !HAS_FROM_RE.test(cleanSql) && !FUNC_CALL_RE.test(cleanSql)
-    let readTable: string | null = null
-    if (
-      isCacheable &&
-      !isTableFree &&
-      !MULTI_TABLE_OR_COMPLEX_RE.test(cleanSql)
-    ) {
-      const rm = SINGLE_TABLE_SELECT_RE.exec(cleanSql)
-      if (rm) readTable = rm[1].toLowerCase()
-    }
-    const wm = !isReadOnly ? WRITE_TBL_RE.exec(cleanSql) : null
-    const writeTableName = wm ? (wm[1] ?? wm[2]) : null
-    meta = {
-      isDDL,
-      isReadOnly,
-      isCacheable,
-      isTableFree,
-      readTable,
-      writeTable: writeTableName ? writeTableName.toLowerCase() : null,
-      rowsCloner: null,
-      hasObjects: false,
-      cachedEpoch: -1,
-      paramEpoch: -1,
-    }
-    if (sql.length <= 4096) {
-      if (this.entries.size >= 160) {
-        this.entries.delete(this.entries.keys().next().value!)
-      }
-      this.entries.set(sql, meta)
-    }
-    return meta
+    return this.hooks.getEpoch()
   }
 
   get<T>(
@@ -313,26 +266,25 @@ export class QueryResultCache {
     params: any[],
     options?: QueryOptions,
   ): Results<T> | undefined {
-    if (!isCacheableOptions(options)) return undefined
-    const meta = this.entries.get(sql)
-    if (!meta || !meta.isCacheable) return undefined
-    const curEpoch = this.getReadEpoch(meta)
+    if (!isCacheableOptions(options) || this.hooks.txState() !== 0) {
+      return undefined
+    }
+    const entry = this.entries.get(sql)
+    if (!entry) return undefined
+    const curEpoch = this.hooks.getEpoch()
     if (params.length === 0) {
-      if (
-        meta.cachedRes &&
-        (meta.isTableFree || meta.cachedEpoch === curEpoch)
-      ) {
-        return cloneResults<T>(meta, meta.cachedRes)
+      if (entry.cachedRes && entry.cachedEpoch === curEpoch) {
+        return cloneResults<T>(entry, entry.cachedRes)
       }
       return undefined
     }
-    if (!meta.isTableFree && meta.paramEpoch !== curEpoch) {
-      meta.paramCache?.clear()
-      meta.paramEpoch = curEpoch
+    if (entry.paramEpoch !== curEpoch) {
+      entry.paramCache?.clear()
+      entry.paramEpoch = curEpoch
     }
     const pk = buildParamKey(params)
-    const hit = pk !== null ? meta.paramCache?.get(pk) : undefined
-    return hit !== undefined ? cloneResults<T>(meta, hit) : undefined
+    const hit = pk !== null ? entry.paramCache?.get(pk) : undefined
+    return hit !== undefined ? cloneResults<T>(entry, hit) : undefined
   }
 
   afterQuery<T>(
@@ -341,17 +293,9 @@ export class QueryResultCache {
     res: Results<T>,
     options?: QueryOptions,
   ): Results<T> {
-    const meta = this.classify(sql)
-    if (meta.isDDL) {
-      this.clear()
-      return res
-    }
-    if (!meta.isReadOnly) {
-      this.bumpWrite(meta.writeTable)
-      return res
-    }
     if (
-      !meta.isCacheable ||
+      !this.hooks.lastQueryCacheable() ||
+      this.hooks.txState() !== 0 ||
       !isCacheableOptions(options) ||
       res.fields.length === 0 ||
       sql.length > 4096 ||
@@ -360,58 +304,54 @@ export class QueryResultCache {
     ) {
       return res
     }
-    const curEpoch = this.getReadEpoch(meta)
-    if (!meta.hasObjects && res.rows.length > 0 && hasObjectValue(res.rows)) {
-      meta.hasObjects = true
+    const rowKind = res.rows.length > 0 ? inspectRows(res.rows) : 0
+    if (rowKind === 2) {
+      return res
     }
-    if (!meta.hasObjects && meta.rowsCloner === null && res.rows.length > 0) {
-      meta.rowsCloner = getRowsCloner(res.fields.map((f) => f.name))
+    let entry = this.entries.get(sql)
+    if (!entry) {
+      entry = {
+        rowsCloner: null,
+        hasObjects: false,
+        cachedEpoch: -1,
+        paramEpoch: -1,
+      }
+      if (this.entries.size >= 160) {
+        this.entries.delete(this.entries.keys().next().value!)
+      }
+      this.entries.set(sql, entry)
+    }
+    const curEpoch = this.hooks.getEpoch()
+    if (rowKind === 1) {
+      entry.hasObjects = true
+    }
+    if (!entry.hasObjects && entry.rowsCloner === null && res.rows.length > 0) {
+      entry.rowsCloner = getRowsCloner(
+        res.fields.map((f) => f.name),
+        this.disableEval,
+      )
     }
     if (params.length === 0) {
-      meta.cachedRes = res
-      meta.cachedEpoch = curEpoch
-      return cloneResults<T>(meta, res)
+      entry.cachedRes = res
+      entry.cachedEpoch = curEpoch
+      return cloneResults<T>(entry, res)
     }
     const pk = buildParamKey(params)
     if (pk !== null) {
-      const pm = (meta.paramCache ??= new Map())
-      if (!meta.isTableFree && meta.paramEpoch !== curEpoch) {
+      const pm = (entry.paramCache ??= new Map())
+      if (entry.paramEpoch !== curEpoch) {
         pm.clear()
-        meta.paramEpoch = curEpoch
+        entry.paramEpoch = curEpoch
       }
       if (pm.size >= 128) pm.delete(pm.keys().next().value!)
       pm.set(pk, res)
-      meta.paramEpoch = curEpoch
-      return cloneResults<T>(meta, res)
+      entry.paramEpoch = curEpoch
+      return cloneResults<T>(entry, res)
     }
     return res
   }
 
-  onExec(sql: string): void {
-    if (VIEW_OR_TRIGGER_OR_FK_RE.test(sql) || /(?:^|;)\s*DO\b/i.test(sql)) {
-      this.disablePerTableEpochs()
-    }
-    if (DDL_ANY_RE.test(sql)) {
-      this.clear()
-    } else {
-      this.bumpWrite(null)
-    }
-  }
-
-  bumpWrite(table?: string | null): void {
-    this.writeEpoch++
-    if (table && this.perTableEpochsSafe) {
-      this.tableWriteEpochs.set(table, this.writeEpoch)
-    } else {
-      this.globalWriteEpoch = this.writeEpoch
-      this.tableWriteEpochs.clear()
-    }
-  }
-
   clear(): void {
     this.entries.clear()
-    this.writeEpoch++
-    this.globalWriteEpoch = this.writeEpoch
-    this.tableWriteEpochs.clear()
   }
 }
