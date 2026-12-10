@@ -39,14 +39,8 @@ export interface InitdbMod
   _pclose: (stream: number) => number
   _pipe: (fd: number) => number
   _pgl_freopen: (filepath: number, mode: number, stream: number) => number
-  // _pgl_set_fgets_fn: (fgets_fn: number) => void
-  // _pgl_set_fputs_fn: (fputs_fn: number) => void
-  // _pgl_set_errno: (errno: number) => number
-  // _fgets: (str: number, size: number, stream: number) => number
-  // _fputs: (s: number, stream: number) => number
   _fopen: (path: number, mode: number) => number
   _fclose: (stream: number) => number
-  _fflush: (stream: number) => number
   addFunction: (fn: CallableFunction, signature: string) => number
   removeFunction: (f: number) => void
   callMain: (args: string[]) => number

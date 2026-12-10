@@ -29,8 +29,6 @@ export interface PostgresMod
   _pgl_pq_flush: () => void
   _fopen: (path: number, mode: number) => number
   _fclose: (stream: number) => number
-  _fflush: (stream: number) => void
-  _pgl_proc_exit: (code: number) => number
   addFunction: (
     cb: (ptr: any, length: number) => void,
     signature: string,
