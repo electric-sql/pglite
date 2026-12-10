@@ -1,0 +1,115 @@
+# PGlite + Neon: local dev to cloud Postgres
+
+PGlite gives you a full PostgreSQL database in WebAssembly with no background daemon or external dependencies. Because it speaks standard Postgres SQL, you can develop and test locally on PGlite and move to a hosted Postgres database when your application needs a server-side deployment.
+
+PGlite is open source and maintained by [Neon](https://neon.com?utm_source=pglite&utm_medium=docs_pglite_neon) (part of Databricks), which makes Neon serverless Postgres a natural cloud pairing when you are ready for a hosted database.
+
+## When to stay on PGlite and when to move
+
+**Stay on PGlite** when you want an embedded, single-connection database:
+
+- Local development without Docker or a local Postgres service
+- In-browser and local-first apps backed by IndexedDB or OPFS
+- Fast, isolated unit and CI tests
+- Ephemeral prototypes and agent sandboxes
+
+**Move to a server or cloud Postgres** when your workload needs:
+
+- Multiple concurrent client connections
+- A server-side deployment with shared, persistent storage across machines
+- Automated backups, point-in-time recovery, or read replicas
+- Independent compute and storage scaling
+
+## Fastest path: let your coding agent do it
+
+If you use a coding agent (Claude Code, Cursor, Codex, etc.), you can install the [`pglite` skill](https://github.com/neondatabase/agent-skills/tree/main/skills/pglite) alongside the [Neon agent skills and MCP server](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=docs_pglite_neon):
+
+```bash
+npx skills add neondatabase/agent-skills -s pglite
+```
+
+Once connected with the Neon MCP server (or the `neon-postgres` skill), prompt your agent with something like:
+
+> "Move my PGlite database in `./pgdata` to Neon and configure Drizzle to use PGlite locally and Neon in production."
+
+## Manual path with Neon
+
+### 1. Dump your PGlite database
+
+Use `pgDump` from [`@electric-sql/pglite-tools`](./pglite-tools.md) to export your PGlite database to a SQL file:
+
+```bash
+npm install @electric-sql/pglite-tools
+```
+
+```ts
+import { PGlite } from '@electric-sql/pglite'
+import { pgDump } from '@electric-sql/pglite-tools/pg_dump'
+import { writeFile } from 'node:fs/promises'
+
+const pg = await PGlite.create('./pgdata')
+const dump = await pgDump({
+  pg,
+  args: ['--no-owner', '--no-privileges'],
+})
+await writeFile('dump.sql', await dump.text())
+await pg.close()
+```
+
+Passing `--no-owner` and `--no-privileges` avoids role-ownership statements for PGlite's built-in `postgres` role when restoring into a managed Postgres host.
+
+### 2. Create a Neon project and check extensions
+
+Create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=docs_pglite_neon&ref=pglite), via the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=docs_pglite_neon), or through the Neon MCP server, and copy the **direct** (non-pooled) connection string.
+
+If your PGlite database uses extensions, verify which ones are enabled before restoring:
+
+```sql
+SELECT extname, extversion FROM pg_extension;
+```
+
+Check that each extension is available on your target host (see [Neon's supported Postgres extensions](https://neon.com/docs/extensions/pg-extensions?utm_source=pglite&utm_medium=docs_pglite_neon)).
+
+### 3. Restore the dump
+
+Restore `dump.sql` into Neon with `psql`:
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f dump.sql
+```
+
+For application runtime traffic, switch to the pooled (`-pooler`) connection string; keep the direct connection string for `psql` restores and schema migrations.
+
+## Dev on PGlite, prod on Neon
+
+You do not need to replace PGlite locally when deploying to cloud Postgres. With an ORM or query builder (see [ORM and Query Builder Support](./orm-support.md)), you can keep one schema and choose the driver based on `DATABASE_URL`.
+
+For example, with Drizzle ORM (`drizzle-orm/pglite` locally and `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` in production):
+
+```ts
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
+import { neon } from '@neondatabase/serverless'
+import { drizzle as drizzleNeon } from 'drizzle-orm/neon-http'
+import * as schema from './schema'
+
+export function createDb() {
+  if (process.env.DATABASE_URL) {
+    const sql = neon(process.env.DATABASE_URL)
+    return drizzleNeon({ client: sql, schema })
+  }
+
+  const client = new PGlite('./pgdata')
+  return drizzlePglite({ client, schema })
+}
+```
+
+See the [Neon Drizzle guide](https://neon.com/docs/guides/drizzle?utm_source=pglite&utm_medium=docs_pglite_neon) and [Neon connection methods](https://neon.com/docs/connect/choose-connection?utm_source=pglite&utm_medium=docs_pglite_neon) for choosing between `@neondatabase/serverless` and `node-postgres` (`pg`). The same local/cloud split works with Prisma (`prisma dev` locally, `DATABASE_URL` in production), Kysely (`PGliteDialect` locally, `PostgresDialect` in production), and `node-postgres` (`createPgConfig()` from `@electric-sql/pglite/node-postgres`).
+
+## Cloud branching for PRs and previews
+
+Locally, PGlite makes it cheap to spin up throwaway Postgres instances for experiments and tests. In CI and preview deployments, [Neon branching](https://neon.com/docs/introduction/branching?utm_source=pglite&utm_medium=docs_pglite_neon) brings the same model to cloud Postgres: instant copy-on-write branches per pull request or preview environment, isolated from production data.
+
+## Using other Postgres hosts
+
+`pgDump` produces standard PostgreSQL SQL. The same `dump.sql` file restores into any PostgreSQL server or managed Postgres provider via `psql`.

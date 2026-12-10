@@ -148,3 +148,5 @@ const ret = await db.query(
 - PGlite supports both Postgres extensions and PGlite Plugins via its [extensions API](./api.md#options-extensions), and there is a list of [supported extensions](../extensions/).
 
 - We have a [page of examples](../examples.md) that you can open to test out PGlite in the browser.
+
+- When you are ready to move a local PGlite database to cloud Postgres (or pair PGlite locally with cloud Postgres in production), see [PGlite + Neon: local dev to cloud Postgres](./pglite-neon.md).

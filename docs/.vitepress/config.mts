@@ -120,6 +120,7 @@ export default defineConfig({
           { text: 'REPL Component', link: '/docs/repl' },
           { text: 'ORMs, Query Builders, Clients', link: '/docs/orm-support' },
           { text: 'Sync using Postgres Sync', link: '/docs/sync' },
+          { text: 'PGlite + Neon (Cloud Postgres)', link: '/docs/pglite-neon' },
           { text: 'PGlite Socket', link: '/docs/pglite-socket' },
           {
             text: 'PGlite tools',
