@@ -5,16 +5,19 @@ const HAS_FROM_RE = /\bFROM\b/i
 const WRITE_IN_CTE_RE =
   /\b(?:INSERT|UPDATE|DELETE|MERGE|FOR\s+(?:NO\s+KEY\s+)?(?:UPDATE|KEY\s+SHARE|SHARE))\b/i
 const WRITE_TBL_RE =
-  /^\s*(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+(?:"?\w+"?\.)?"?(\w+)"?/i
+  /^\s*(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?|DELETE\s+FROM(?:\s+ONLY)?|TRUNCATE(?:\s+TABLE)?(?:\s+ONLY)?)\s+(?:(?:"\w+"|\w+)\.)?(?:"(\w+)"|(\w+))(?=\s|;|\(|$)/i
 const DDL_RE =
-  /^\s*(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|CLUSTER|GRANT|REVOKE|SET|RESET|DISCARD|LISTEN|UNLISTEN|LOAD|PREPARE|DEALLOCATE|COMMENT|SECURITY|REFRESH)\b/i
+  /^\s*(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|CLUSTER|GRANT|REVOKE|SET|RESET|DISCARD|LISTEN|UNLISTEN|LOAD|PREPARE|DEALLOCATE|COMMENT|SECURITY|REFRESH|DO)\b/i
 const DDL_ANY_RE =
-  /\b(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|SET|RESET|DISCARD)\b/i
+  /\b(?:CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|SET|RESET|DISCARD|set_config)\b|(?:^|;)\s*DO\b/i
+const SESSION_MUTATING_RE = /\bset_config\b/i
+const WRITE_FUNC_OR_INTO_RE =
+  /\b(?:(?:next|set)val|lo_(?:create|creat|open|write|unlink|import|from_bytea|put|truncate|truncate64)|setseed|pg_(?:try_)?advisory_(?:lock|unlock)\w*|INTO)\b/i
 const VOLATILE_RE =
-  /\b(?:random|now|(?:clock|statement|transaction)_timestamp|timeofday|current_(?:timestamp|date|time|setting)|local(?:time|timestamp)|(?:next|curr|last|set)val|txid_current|pg_current_(?:xact_id|wal_)|pg_last_wal_|gen_random_uuid|uuid_generate|pg_(?:sleep|notify|prepared_statements)|lo_|set_config)\b/i
+  /\b(?:random(?:_normal)?|setseed|now|(?:clock|statement|transaction)_timestamp|timeofday|current_(?:timestamp|date|time|setting|schemas?|user|role)|session_user|local(?:time|timestamp)|age|(?:next|curr|last|set)val|txid_current(?:_if_assigned)?|pg_current_(?:xact_id(?:_if_assigned)?|wal_|snapshot)|pg_last_wal_|gen_random_uuid|uuid_generate|uuidv[47]|pg_(?:sleep|notify|prepared_statements|(?:try_)?advisory_(?:lock|unlock)\w*)|lo_|set_config)\b/i
 const FUNC_CALL_RE = /[a-zA-Z_]\w*\s*\(/
 const MULTI_TABLE_OR_COMPLEX_RE =
-  /\b(?:JOIN|UNION|INTERSECT|EXCEPT|WITH|LATERAL|VALUES)\b|\(\s*SELECT\b/i
+  /\b(?:JOIN|UNION|INTERSECT|EXCEPT|WITH|LATERAL|VALUES)\b|\(\s*(?:\/\*[\s\S]*?\*\/\s*|--[^\n]*\n\s*)*SELECT\b/i
 const SINGLE_TABLE_SELECT_RE =
   /^\s*SELECT\b[\s\S]*?\bFROM\s+(?:(?:"?public"?\.)?"?([a-zA-Z_]\w*)"?)(?:\s+(?:AS\s+)?[a-zA-Z_]\w*)?(?=\s+(?:WHERE|ORDER|GROUP|HAVING|LIMIT|OFFSET|FETCH|FOR)\b|\s*;?\s*$)/i
 const VIEW_OR_TRIGGER_OR_FK_RE =
@@ -147,6 +150,7 @@ interface CacheMeta {
   readTable: string | null
   writeTable: string | null
   rowsCloner: RowsCloner | null
+  hasObjects: boolean
   cachedRes?: Results<any>
   cachedEpoch: number
   paramCache?: Map<string | number, Results<any>>
@@ -165,14 +169,59 @@ function isCacheableOptions(options?: QueryOptions): boolean {
   )
 }
 
+function hasObjectValue(rows: any[]): boolean {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    for (const k in r) {
+      const v = r[k]
+      if (v !== null && typeof v === 'object') return true
+    }
+  }
+  return false
+}
+
+function cloneValue(v: any): any {
+  if (v === null || typeof v !== 'object') return v
+  if (v instanceof Date) return new Date(v.getTime())
+  if (Array.isArray(v)) {
+    const len = v.length
+    const out = new Array(len)
+    for (let i = 0; i < len; i++) out[i] = cloneValue(v[i])
+    return out
+  }
+  if (ArrayBuffer.isView(v)) {
+    return new (v.constructor as any)(
+      v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength),
+    )
+  }
+  const out: Record<string, any> = {}
+  for (const k in v) {
+    if (Object.prototype.hasOwnProperty.call(v, k)) {
+      setProp(out, k, cloneValue(v[k]))
+    }
+  }
+  return out
+}
+
+function cloneRowsDeep(src: Record<string, any>[]): Record<string, any>[] {
+  const n = src.length
+  const out = new Array(n)
+  for (let i = 0; i < n; i++) {
+    out[i] = cloneValue(src[i])
+  }
+  return out
+}
+
 function cloneResults<T>(meta: CacheMeta, src: Results<any>): Results<T> {
   const srcRows = src.rows
   const rows =
     srcRows.length === 0
       ? []
-      : meta.rowsCloner
-        ? meta.rowsCloner(srcRows)
-        : srcRows.map((r) => ({ ...r }))
+      : meta.hasObjects
+        ? cloneRowsDeep(srcRows)
+        : meta.rowsCloner
+          ? meta.rowsCloner(srcRows)
+          : srcRows.map((r) => ({ ...r }))
   const res: Results<T> = {
     rows: rows as T[],
     fields: src.fields.length ? src.fields.slice() : [],
@@ -194,7 +243,7 @@ export class QueryResultCache {
     return this.writeEpoch
   }
 
-  private disablePerTableEpochs(): void {
+  disablePerTableEpochs(): void {
     if (!this.perTableEpochsSafe) return
     this.perTableEpochsSafe = false
     this.globalWriteEpoch = ++this.writeEpoch
@@ -213,14 +262,16 @@ export class QueryResultCache {
     let meta = this.entries.get(sql)
     if (meta) return meta
     const cleanSql = stripLeadingSqlComments(sql)
-    const isDDL = DDL_RE.test(cleanSql)
-    if (isDDL && VIEW_OR_TRIGGER_OR_FK_RE.test(cleanSql)) {
+    const isDoBlock = /^\s*DO\b/i.test(cleanSql)
+    const isDDL = DDL_RE.test(cleanSql) || SESSION_MUTATING_RE.test(cleanSql)
+    if (isDoBlock || (isDDL && VIEW_OR_TRIGGER_OR_FK_RE.test(cleanSql))) {
       this.disablePerTableEpochs()
     }
     const isReadOnly =
       !isDDL &&
       READ_ONLY_RE.test(cleanSql) &&
       !WRITE_IN_CTE_RE.test(cleanSql) &&
+      !WRITE_FUNC_OR_INTO_RE.test(cleanSql) &&
       (this.perTableEpochsSafe || !FUNC_CALL_RE.test(cleanSql))
     const isCacheable = isReadOnly && !VOLATILE_RE.test(cleanSql)
     const isTableFree =
@@ -235,14 +286,16 @@ export class QueryResultCache {
       if (rm) readTable = rm[1].toLowerCase()
     }
     const wm = !isReadOnly ? WRITE_TBL_RE.exec(cleanSql) : null
+    const writeTableName = wm ? (wm[1] ?? wm[2]) : null
     meta = {
       isDDL,
       isReadOnly,
       isCacheable,
       isTableFree,
       readTable,
-      writeTable: wm ? wm[1].toLowerCase() : null,
+      writeTable: writeTableName ? writeTableName.toLowerCase() : null,
       rowsCloner: null,
+      hasObjects: false,
       cachedEpoch: -1,
       paramEpoch: -1,
     }
@@ -308,7 +361,10 @@ export class QueryResultCache {
       return res
     }
     const curEpoch = this.getReadEpoch(meta)
-    if (meta.rowsCloner === null && res.rows.length > 0) {
+    if (!meta.hasObjects && res.rows.length > 0 && hasObjectValue(res.rows)) {
+      meta.hasObjects = true
+    }
+    if (!meta.hasObjects && meta.rowsCloner === null && res.rows.length > 0) {
       meta.rowsCloner = getRowsCloner(res.fields.map((f) => f.name))
     }
     if (params.length === 0) {
@@ -332,7 +388,7 @@ export class QueryResultCache {
   }
 
   onExec(sql: string): void {
-    if (VIEW_OR_TRIGGER_OR_FK_RE.test(sql)) {
+    if (VIEW_OR_TRIGGER_OR_FK_RE.test(sql) || /(?:^|;)\s*DO\b/i.test(sql)) {
       this.disablePerTableEpochs()
     }
     if (DDL_ANY_RE.test(sql)) {

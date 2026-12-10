@@ -608,10 +608,12 @@ export class PGlite
       }
       this.#log('pglite: loading data from tarball')
       await loadTar(this.mod.FS, options.loadDataDir, PGDATA)
+      this._queryCache?.disablePerTableEpochs()
     } else {
       // Check if the database exists in the file system, if not we run initdb
       if (pglUtils.pathExists(this.mod.FS, PGDATA + '/PG_VERSION')) {
         this.#log('pglite: found DB, resuming')
+        this._queryCache?.disablePerTableEpochs()
       } else {
         this.#log('pglite: no db in filesystem, running initdb')
 
@@ -1413,6 +1415,10 @@ export class PGlite
     this._writeEpoch++
     this._dumpCache = null
     this._queryCache?.onExec(query)
+  }
+
+  protected override _isInTransaction(): boolean {
+    return this.isInTransaction()
   }
 
   async dumpDataDir(
