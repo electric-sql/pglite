@@ -132,6 +132,7 @@
   "type": "module",
   "types": "dist/index.d.ts",
   "files": [
+    "AGENTS.md",
     "dist",
     "!dist/auth_delay.tar.gz",
     "!dist/basebackup_to_shell.tar.gz",
