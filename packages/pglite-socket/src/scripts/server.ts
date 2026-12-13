@@ -56,6 +56,11 @@ const args = parseArgs({
       default: false,
       help: 'Include DATABASE_URL in the environment of the subprocess',
     },
+    'exit-after-run': {
+      type: 'boolean',
+      default: false,
+      help: 'Shut down when the --run command exits, with its exit code',
+    },
     'shutdown-timeout': {
       type: 'string',
       default: '5000',
@@ -88,8 +93,9 @@ Options:
   -e, --extensions=LIST  Comma-separated list of extensions to load
                          Formats: vector, pgcrypto (built-in/contrib)
                                   @org/package/path:exportedName (npm package)
-  -r, --run=COMMAND   Command to run after server starts
+  -r, --run=COMMAND   Command to run in a shell after server starts
   --include-database-url  Include DATABASE_URL in subprocess environment
+  --exit-after-run    Shut down when the --run command exits, with its exit code
   --shutdown-timeout=MS   Timeout for graceful subprocess shutdown in ms (default: 5000)
   -m, --max-connections=N Maximum concurrent connections (default is no concurrency: 1)
 `
@@ -105,6 +111,7 @@ interface ServerConfig {
   extensionNames?: string[]
   runCommand?: string
   includeDatabaseUrl: boolean
+  exitAfterRun: boolean
   shutdownTimeout: number
   maxConnections: number
 }
@@ -114,6 +121,7 @@ class PGLiteServerRunner {
   private db: PGlite | null = null
   private server: PGLiteSocketServer | null = null
   private subprocessManager: SubprocessManager | null = null
+  private shuttingDown = false
 
   constructor(config: ServerConfig) {
     this.config = config
@@ -132,6 +140,7 @@ class PGLiteServerRunner {
         : undefined,
       runCommand: args.values.run as string,
       includeDatabaseUrl: args.values['include-database-url'] as boolean,
+      exitAfterRun: args.values['exit-after-run'] as boolean,
       shutdownTimeout: parseInt(args.values['shutdown-timeout'] as string, 10),
       maxConnections: parseInt(args.values['max-connections'] as string, 10),
     }
@@ -287,9 +296,10 @@ class PGLiteServerRunner {
       })
 
       // Create subprocess manager
-      this.subprocessManager = new SubprocessManager((exitCode) => {
-        this.shutdown(exitCode)
-      })
+      this.subprocessManager = new SubprocessManager(
+        (exitCode) => this.shutdown(exitCode),
+        this.config.exitAfterRun,
+      )
 
       // Setup event handlers
       this.setupServerEventHandlers()
@@ -304,6 +314,8 @@ class PGLiteServerRunner {
   }
 
   async shutdown(exitCode: number = 0): Promise<void> {
+    if (this.shuttingDown) return
+    this.shuttingDown = true
     console.log('\nShutting down PGLiteSocketServer...')
 
     // Terminate subprocess if running
@@ -329,9 +341,11 @@ class PGLiteServerRunner {
 class SubprocessManager {
   private childProcess: ChildProcess | null = null
   private onExit: (code: number) => void
+  private exitAfterRun: boolean
 
-  constructor(onExit: (code: number) => void) {
+  constructor(onExit: (code: number) => void, exitAfterRun: boolean) {
     this.onExit = onExit
+    this.exitAfterRun = exitAfterRun
   }
 
   get process(): ChildProcess | null {
@@ -352,11 +366,12 @@ class SubprocessManager {
       console.log(`Setting DATABASE_URL=${databaseUrl}`)
     }
 
-    // Parse and spawn the command
-    const commandParts = command.trim().split(/\s+/)
-    this.childProcess = spawn(commandParts[0], commandParts.slice(1), {
+    // Run the command through the shell, so quoting, operators such as `&&`
+    // and Windows .cmd shims such as npm work as they do on the command line
+    this.childProcess = spawn(command, {
       env,
       stdio: 'inherit',
+      shell: true,
     })
 
     this.childProcess.on('error', (error) => {
@@ -376,6 +391,8 @@ class SubprocessManager {
           `Child process failed with exit code ${code}, shutting down...`,
         )
         this.onExit(code)
+      } else if (this.exitAfterRun) {
+        this.onExit(code ?? 1)
       }
     })
   }

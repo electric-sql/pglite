@@ -270,4 +270,40 @@ describe('Server Script Tests', () => {
       })
     }, 10000)
   })
+
+  describe('Running a command', () => {
+    async function runServer(
+      args: string[],
+    ): Promise<{ code: number | null; stdout: string[] }> {
+      const server = spawn('tsx', [serverScript, '--port=0', ...args], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const stdout: string[] = []
+      createInterface({ input: server.stdout }).on('line', (line) =>
+        stdout.push(line),
+      )
+      const code = await new Promise<number | null>((resolve) =>
+        server.on('exit', resolve),
+      )
+      return { code, stdout }
+    }
+
+    it('should run the command through a shell and exit with it when --exit-after-run is set', async () => {
+      const { code, stdout } = await runServer([
+        '--include-database-url',
+        '--exit-after-run',
+        '--run',
+        'echo first && node -p process.env.DATABASE_URL',
+      ])
+
+      expect(code).toBe(0)
+      expect(stdout).toContain('first')
+      expect(stdout.some((line) => line.startsWith('postgresql://'))).toBe(true)
+    }, 10000)
+
+    it("should exit with the command's exit code when --exit-after-run is set", async () => {
+      const { code } = await runServer(['--exit-after-run', '--run', 'exit 3'])
+      expect(code).toBe(3)
+    }, 10000)
+  })
 })

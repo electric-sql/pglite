@@ -158,8 +158,9 @@ pglite-server --help
 - `-h, --host=HOST` - Host to bind to (default: 127.0.0.1)
 - `-u, --path=UNIX` - Unix socket to bind to (takes precedence over host:port)
 - `-v, --debug=LEVEL` - Debug level 0-5 (default: 0)
-- `-r, --run=COMMAND` - Command to run after server starts
+- `-r, --run=COMMAND` - Command to run in a shell after server starts
 - `--include-database-url` - Include DATABASE_URL in subprocess environment
+- `--exit-after-run` - Shut down when the `--run` command exits, with its exit code
 - `--shutdown-timeout=MS` - Timeout for graceful subprocess shutdown in ms (default: 5000)
 
 ### Development Server Integration
@@ -187,6 +188,14 @@ When using `--run` with `--include-database-url`, the subprocess will receive a 
 - **Simplified setup** - One command starts both database and application
 - **Automatic cleanup** - Server shuts down gracefully when your app exits
   :::
+
+### One-off Commands
+
+With `--exit-after-run`, the server stops when the command finishes and exits with its exit code, so a script or CI step can run a job such as migrations or code generation against a fresh database:
+
+```bash
+pglite-server --port=0 --include-database-url --exit-after-run --run "npm run migrate && npm run codegen"
+```
 
 ### Using in npm scripts
 
@@ -316,5 +325,5 @@ export const sql = process.env.USE_PGLITE
 - For persistent storage, specify a file path for the database (e.g., `--db=./data/mydb`).
 - When using debug mode (`--debug=1` or higher), additional protocol information will be displayed in the console.
 - To allow connections from other machines, set the host to `0.0.0.0` with `--host=0.0.0.0`.
-- When using `--run`, the server will automatically shut down if the subprocess exits with a non-zero code.
+- When using `--run`, the server will automatically shut down if the subprocess exits with a non-zero code. With `--exit-after-run`, it shuts down whenever the subprocess exits.
 - Use `--shutdown-timeout` to adjust how long to wait for graceful subprocess termination (default: 5 seconds).
