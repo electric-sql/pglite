@@ -46,54 +46,6 @@ import { PrismaClient } from './generated/prisma/client'
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL })
 const prisma = new PrismaClient({ adapter })
-```
-
-See the [Prisma local development docs](https://www.prisma.io/docs/local-development/postgres) for more details.
-
-### Using your own PGlite instance
-
-To run Prisma ORM on a PGlite instance inside your own process, add the third party [pglite-prisma-adapter](https://github.com/lucasthevenet/pglite-utils/tree/main/packages/prisma-adapter)
-driver adapter to your project:
-
-```bash
-npm i @electric-sql/pglite @prisma/client@7 pglite-prisma-adapter
-npm i -D prisma@7 dotenv @electric-sql/pglite-socket
-npx prisma init
-```
-
-`prisma init` creates `prisma/schema.prisma`, a Prisma config file and a `.env` file. Add your models to `prisma/schema.prisma` as shown above.
-
-The Prisma CLI connects to the database over the Postgres wire protocol, so serve your data directory with [PGlite Socket](./pglite-socket.md) while you apply the schema:
-
-```bash
-npx pglite-server --db ./pgdata --port 5433
-```
-
-Set `DATABASE_URL` in `.env` to point at that server:
-
-```
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/postgres"
-```
-
-Then, in a second terminal, create the tables and generate Prisma Client:
-
-```bash
-npx prisma db push
-npx prisma generate
-```
-
-To use `prisma migrate dev` instead of `prisma db push`, start `pglite-server` with `--max-connections 2`. With the default single connection the command fails with error `P1017`.
-
-Stop `pglite-server` once the schema is applied, then open the same data directory in your app and pass the PGlite instance to Prisma Client through the adapter:
-
-```ts
-import { PGlite } from '@electric-sql/pglite'
-import { PrismaPGlite } from 'pglite-prisma-adapter'
-import { PrismaClient } from './generated/prisma/client'
-
-const client = new PGlite('./pgdata')
-const adapter = new PrismaPGlite(client)
-const prisma = new PrismaClient({ adapter })
 
 await prisma.user.create({
   data: { email: 'alice@example.com' },
@@ -102,6 +54,8 @@ await prisma.user.create({
 const users = await prisma.user.findMany()
 console.log(users)
 ```
+
+See the [Prisma local development docs](https://www.prisma.io/docs/local-development/postgres) for more details.
 
 ## Drizzle
 
