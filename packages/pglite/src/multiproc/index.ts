@@ -110,6 +110,8 @@ interface Channel {
   close(): Promise<void>
 }
 
+// call stack of the thread of a process, see #spawn
+const WORKER_STACK_MB = 64
 // how long processes get to exit by themselves once the postmaster is gone
 const ORPHAN_GRACE_MS = 5_000
 
@@ -134,6 +136,11 @@ export class WorkerPostmaster implements AsyncDisposable {
     ...['-c', 'autovacuum_max_workers=1'],
     ...['-c', 'autovacuum_worker_slots=2'],
     ...['-c', 'max_wal_senders=4'],
+    // Recursion uses little of the stack in the memory of the process
+    // (most of a frame lives on the call stack of the thread), and much
+    // more of its heap. With the usual 2MB, a runaway recursion runs out
+    // of the memory of the process long before it is stopped.
+    ...['-c', 'max_stack_depth=256kB'],
     ...['-c', 'log_checkpoints=off'],
   ]
 
@@ -299,6 +306,11 @@ export class WorkerPostmaster implements AsyncDisposable {
       : './worker.js'
     const worker = new wt.Worker(new URL(workerFile, import.meta.url), {
       workerData: descriptor,
+      // Deep recursion in Postgres is stopped by its own check of the
+      // stack depth (max_stack_depth), which only sees the stack in the
+      // memory of the process. Give the call stack of the thread room to
+      // get there before it overflows itself, which would be a crash.
+      resourceLimits: { stackSizeMb: WORKER_STACK_MB },
       name: `postgres ${slot}`,
     })
     let whenGone!: () => void

@@ -5,6 +5,7 @@ import type { DebugLevel } from '@electric-sql/pglite'
 import { PGLiteSocketMultiServer, DEFAULT_MAX_CONNECTIONS } from '../index'
 import { parseArgs } from 'node:util'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { resolve } from 'node:path'
 
 const args = parseArgs({
   options: {
@@ -18,6 +19,9 @@ const args = parseArgs({
       short: 'm',
       default: String(DEFAULT_MAX_CONNECTIONS),
     },
+    set: { type: 'string', short: 'c', multiple: true, default: [] },
+    mount: { type: 'string', multiple: true, default: [] },
+    'runtime-dir': { type: 'string', default: undefined },
     run: { type: 'string', short: 'r', default: undefined },
     'include-database-url': { type: 'boolean', default: false },
     help: { type: 'boolean', short: '?', default: false },
@@ -34,8 +38,14 @@ Options:
   -p, --port=PORT            Port to listen on (default: 5432)
   -h, --host=HOST            Host to bind to (default: 127.0.0.1)
   -u, --path=UNIX            Unix socket to bind to (default: none). Takes precedence over host:port
-  -v, --debug=LEVEL          Debug level 0-5 (default: 0)
+  -v, --debug=LEVEL          Debug level 0-5 (default: 0); 1 prints the log of
+                             the server, 2 and more also the traffic
   -m, --max-connections=N    Connections accepted at once (default: ${DEFAULT_MAX_CONNECTIONS})
+  -c, --set=NAME=VALUE       Postgres configuration parameter; can be repeated
+  --mount=HOSTDIR[:PATH]     Make a directory of the host visible to the server,
+                             at PATH (default: the same path); can be repeated
+  --runtime-dir=PATH         Where the files of the installation are unpacked
+                             (default: a directory under the temporary directory)
   -r, --run=COMMAND          Command to run after the server starts
   --include-database-url     Include DATABASE_URL in the environment of the command
 `
@@ -49,7 +59,17 @@ async function main() {
   const dataDir = args.values.db as string
 
   console.log(`Starting the postmaster on ${dataDir}...`)
-  const postmaster = await WorkerPostmaster.create(dataDir, { debug })
+  const hostMounts: Record<string, string> = {}
+  for (const mount of args.values.mount as string[]) {
+    const [hostDir, at] = mount.split(':')
+    hostMounts[at ?? resolve(hostDir)] = resolve(hostDir)
+  }
+  const postmaster = await WorkerPostmaster.create(dataDir, {
+    debug,
+    startParams: (args.values.set as string[]).flatMap((s) => ['-c', s]),
+    hostMounts,
+    runtimeDir: args.values['runtime-dir'] as string | undefined,
+  })
 
   const server = new PGLiteSocketMultiServer({
     postmaster,
@@ -57,7 +77,7 @@ async function main() {
     host: args.values.host as string,
     path: args.values.path as string | undefined,
     maxConnections: parseInt(args.values['max-connections'] as string, 10),
-    inspect: debug > 0,
+    inspect: debug > 1,
     debug: debug > 0,
   })
   server.addEventListener('connection', (event) => {
