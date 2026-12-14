@@ -116,8 +116,7 @@ the two queries that hung on the first attempt completed 80 times out of 80,
 and the whole run below had no hang.
 
 **All split-memory numbers in this section come from a build with that fix**
-(backend commit `950108d582` plus the fix). At the time of writing the fix is
-not committed. The tables in the sections above were measured before the fix;
+(backend commit `950108d582` plus the fix, which is backend commit `ae405b7a0b`). The tables in the sections above were measured before the fix;
 one round of that suite repeated with the fix gave the same numbers within
 noise, except two 4-client scenarios that improved: 1,000-row insert (825 tps
 against 308) and aggregate over 1M rows (31.5 against 22.5).
