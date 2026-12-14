@@ -5,41 +5,47 @@ PGlite:
 
 ## Prisma
 
-[Prisma](https://prisma.io) is a modern, type-safe ORM for TypeScript and Node.js. Prisma includes built-in support for local development using PGlite via `prisma dev`.
+[Prisma](https://www.prisma.io/orm) is a type-safe ORM for TypeScript and Node.js with a declarative schema, a generated client and migrations.
+
+The steps below were tested with Prisma ORM 7.
 
 ### Local development with `prisma dev`
 
-Prisma offers a local dev database powered by PGlite. Just run:
+The Prisma CLI includes a local Postgres server built on PGlite, so you need no extra package to develop against PGlite:
 
 ```bash
+npm i @prisma/client@7 @prisma/adapter-pg
+npm i -D prisma@7 dotenv
 npx prisma init
 npx prisma dev
 ```
 
-This starts a local Prisma Postgres instance backed by PGlite. Copy the connection string shown in the CLI and use it as your `DATABASE_URL`:
-
-```
-DATABASE_URL="prisma+postgres://localhost:PORT/?api_key=__API_KEY__"
-```
-
-You can then define models in your `schema.prisma` and use Prisma Client and migrations as usual:
+`prisma dev` prints a `postgres://` connection string. Set it as `DATABASE_URL` in `.env` and add your models to `prisma/schema.prisma`:
 
 ```prisma
 model User {
-  id    Int    @id @default(autoincrement())
-  email String @unique
+  id    Int     @id @default(autoincrement())
+  email String  @unique
   name  String?
 }
 ```
 
+Then, in a second terminal, apply the schema and generate Prisma Client:
+
 ```bash
-npx prisma db push
+npx prisma migrate dev --name init
+npx prisma generate
 ```
 
-```ts
-import { PrismaClient } from '@prisma/client'
+Prisma Client connects to the server through the `@prisma/adapter-pg` driver adapter:
 
-const prisma = new PrismaClient()
+```ts
+import 'dotenv/config'
+import { PrismaPg } from '@prisma/adapter-pg'
+import { PrismaClient } from './generated/prisma/client'
+
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL })
+const prisma = new PrismaClient({ adapter })
 
 await prisma.user.create({
   data: { email: 'alice@example.com' },
@@ -49,7 +55,7 @@ const users = await prisma.user.findMany()
 console.log(users)
 ```
 
-See the [Prisma local dev docs](https://www.prisma.io/docs/postgres/database/local-development) for more details.
+See the [Prisma local development docs](https://www.prisma.io/docs/local-development/postgres) for more details.
 
 ## Drizzle
 
