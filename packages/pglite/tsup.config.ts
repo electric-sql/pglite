@@ -26,6 +26,12 @@ const entryPoints = [
   'src/worker/index.ts',
 ]
 
+// Multi-process PGlite (Node.js). Its WASM build is a separate one
+// (`pnpm wasm:build:multi`): without it, this part is left out.
+if (fs.existsSync(path.join(root, 'release', 'pglite-multi.js'))) {
+  entryPoints.push('src/multiproc/index.ts', 'src/multiproc/worker.ts')
+}
+
 const contribDir = path.join(root, 'src', 'contrib')
 const contribFiles = await fs.promises.readdir(contribDir)
 for (const file of contribFiles) {
