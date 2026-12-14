@@ -29,6 +29,13 @@ import {
 } from '@electric-sql/pg-protocol/messages'
 import { makePGliteError, TransactionAbortedError } from './errors.js'
 
+const READ_ONLY_START_RE = /^\s*(?:SELECT|SHOW|EXPLAIN|VALUES)\b/i
+const WRITE_KW_RE =
+  /\b(?:INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE|VACUUM|REINDEX|COPY|MERGE|CALL|DO|SETVAL|NEXTVAL)\b/i
+function isReadOnlyQuery(query: string): boolean {
+  return READ_ONLY_START_RE.test(query) && !WRITE_KW_RE.test(query)
+}
+
 export abstract class BasePGlite
   implements Pick<PGliteInterface, 'query' | 'sql' | 'exec' | 'transaction'>
 {
@@ -322,7 +329,7 @@ export abstract class BasePGlite
       }
 
       await this._cleanupBlob()
-      if (!this.#inTransaction) {
+      if (!this.#inTransaction && !isReadOnlyQuery(query)) {
         await this.syncToFs()
       }
       const blob = await this._getWrittenBlob()
@@ -372,7 +379,29 @@ export abstract class BasePGlite
       }
       this._cleanupBlob()
       if (!this.#inTransaction) {
-        await this.syncToFs()
+        let cmdCount = 0
+        let createCmdCount = 0
+        let skipNoticeCount = 0
+        for (let i = 0; i < results.length; i++) {
+          const m = results[i] as any
+          if (m.name === 'commandComplete') {
+            cmdCount++
+            if (typeof m.text === 'string' && m.text.startsWith('CREATE ')) {
+              createCmdCount++
+            }
+          } else if (m.name === 'notice' && m.code === '42P07') {
+            skipNoticeCount++
+          }
+        }
+        if (
+          !(
+            cmdCount > 0 &&
+            createCmdCount === cmdCount &&
+            skipNoticeCount === cmdCount
+          )
+        ) {
+          await this.syncToFs()
+        }
       }
       const blob = await this._getWrittenBlob()
       return parseResults(
