@@ -71,6 +71,15 @@ const C_SERVER_IDLE = 7
 const C_CLIENT_WAKE = 8
 const C_WAITERS = 9
 const C_SERVER_PID = 12
+const C_CONNECT_STATUS = 15
+
+/** How a connection to another host ended up (PGL_CONNECT_* in C) */
+export const CONNECT_OK = 1
+export const CONNECT_REFUSED = -1
+export const CONNECT_TIMEDOUT = -2
+export const CONNECT_HOSTUNREACH = -3
+export const CONNECT_NETUNREACH = -4
+export const CONNECT_FAILED = -5
 
 const CONN_FREE = 0
 const CONN_SETUP = 1
@@ -385,6 +394,49 @@ export class Kernel {
     }
     return undefined
   }
+
+  /**
+   * The server's end of a connection that a process opened to another host
+   * (connect(), see pgl_host_connect in pglitec_multi.h).
+   */
+  remote(conn: number): RemotePipe {
+    const c = (this.#k(K_CONNS_OFF) + conn * this.#k(K_CONN_SIZE)) >>> 2
+    const ringSize = this.#k(K_RING_SIZE)
+    const rings = this.#k(K_RINGS_BASE) + conn * 2 * ringSize
+    return new RemotePipe(this.#i32, this.#u8, c, rings, ringSize, (w) =>
+      this.#wakeMask(w),
+    )
+  }
+}
+
+/** Copy `n` bytes out of a ring, starting at the byte counter `from` */
+function ringRead(
+  u8: Uint8Array,
+  ring: number,
+  ringSize: number,
+  from: number,
+  n: number,
+): Uint8Array {
+  const out = new Uint8Array(n)
+  const pos = from & (ringSize - 1)
+  const first = Math.min(n, ringSize - pos)
+  out.set(u8.subarray(ring + pos, ring + pos + first))
+  out.set(u8.subarray(ring, ring + n - first), first)
+  return out
+}
+
+/** Copy bytes into a ring, starting at the byte counter `to` */
+function ringWrite(
+  u8: Uint8Array,
+  ring: number,
+  ringSize: number,
+  to: number,
+  data: Uint8Array,
+) {
+  const pos = to & (ringSize - 1)
+  const first = Math.min(data.length, ringSize - pos)
+  u8.set(data.subarray(0, first), ring + pos)
+  u8.set(data.subarray(first), ring)
 }
 
 // (Atomics.waitAsync is not in the "lib" the package is compiled with)
@@ -492,10 +544,7 @@ export class ClientPipe {
     const space = this.#ringSize - ((tail - this.#load(C_C2S_HEAD)) >>> 0)
     const n = Math.min(space, data.length)
     if (n === 0) return 0
-    const pos = tail & (this.#ringSize - 1)
-    const first = Math.min(n, this.#ringSize - pos)
-    this.#u8.set(data.subarray(0, first), this.#c2s + pos)
-    this.#u8.set(data.subarray(first, n), this.#c2s)
+    ringWrite(this.#u8, this.#c2s, this.#ringSize, tail, data.subarray(0, n))
     Atomics.store(this.#i32, this.#c + C_C2S_TAIL, (tail + n) | 0)
     this.#wakeServer()
     return n
@@ -507,11 +556,7 @@ export class ClientPipe {
     const head = this.#load(C_S2C_HEAD)
     const n = (this.#load(C_S2C_TAIL) - head) >>> 0
     if (n === 0) return undefined
-    const out = new Uint8Array(n)
-    const pos = head & (this.#ringSize - 1)
-    const first = Math.min(n, this.#ringSize - pos)
-    out.set(this.#u8.subarray(this.#s2c + pos, this.#s2c + pos + first))
-    out.set(this.#u8.subarray(this.#s2c, this.#s2c + n - first), first)
+    const out = ringRead(this.#u8, this.#s2c, this.#ringSize, head, n)
     Atomics.store(this.#i32, this.#c + C_S2C_HEAD, (head + n) | 0)
     // the server may be waiting for room in the ring
     this.#wakeServer()
@@ -539,6 +584,134 @@ export class ClientPipe {
     if (!neverAccepted && this.#load(C_SERVER_CLOSED) !== 1) return false
     this.#released = true
     Atomics.store(this.#i32, state, CONN_FREE)
+    // end the watch loop
+    Atomics.add(this.#i32, this.#c + C_CLIENT_WAKE, 1)
+    Atomics.notify(this.#i32, this.#c + C_CLIENT_WAKE)
+    return true
+  }
+}
+
+/**
+ * The server's end of a connection that a process opened to another host.
+ * The process is the client: what it sends is read here and goes to a real
+ * socket, what that socket receives is written here.
+ *
+ * `onActivity` is called whenever the process did something: sent bytes,
+ * read bytes or closed.
+ */
+export class RemotePipe {
+  readonly #i32: Int32Array
+  readonly #u8: Uint8Array
+  readonly #c: number
+  readonly #c2s: number
+  readonly #s2c: number
+  readonly #ringSize: number
+  readonly #wakeMask: (index: number) => void
+  #released = false
+  #watching = false
+
+  onActivity: (() => void) | undefined
+
+  /** @internal use `Kernel.remote()` */
+  constructor(
+    i32: Int32Array,
+    u8: Uint8Array,
+    conn: number,
+    rings: number,
+    ringSize: number,
+    wakeMask: (index: number) => void,
+  ) {
+    this.#i32 = i32
+    this.#u8 = u8
+    this.#c = conn
+    this.#c2s = rings
+    this.#s2c = rings + ringSize
+    this.#ringSize = ringSize
+    this.#wakeMask = wakeMask
+  }
+
+  #load(word: number): number {
+    return Atomics.load(this.#i32, this.#c + word) >>> 0
+  }
+
+  #wakeClient() {
+    this.#wakeMask(this.#c + C_WAITERS)
+  }
+
+  /** The process closed its socket */
+  get clientClosed(): boolean {
+    return this.#released || this.#load(C_CLIENT_CLOSED) === 1
+  }
+
+  /** Tell the process how its connect() ended: one of CONNECT_* */
+  setConnectStatus(status: number) {
+    if (this.#released) return
+    Atomics.store(this.#i32, this.#c + C_CONNECT_STATUS, status)
+    this.#wakeClient()
+  }
+
+  /** Start calling `onActivity`, until the connection is released */
+  watch() {
+    if (this.#watching) return
+    this.#watching = true
+    const loop = async () => {
+      while (!this.#released) {
+        const seen = Atomics.load(this.#i32, this.#c + C_CLIENT_WAKE)
+        this.onActivity?.()
+        if (this.#released) break
+        const wait = waitAsync(this.#i32, this.#c + C_CLIENT_WAKE, seen)
+        if (wait.async) await wait.value
+      }
+    }
+    void loop()
+  }
+
+  /** Take what the process sent. @returns undefined if there is nothing */
+  read(): Uint8Array | undefined {
+    if (this.#released) return undefined
+    const head = this.#load(C_C2S_HEAD)
+    const n = (this.#load(C_C2S_TAIL) - head) >>> 0
+    if (n === 0) return undefined
+    const out = ringRead(this.#u8, this.#c2s, this.#ringSize, head, n)
+    Atomics.store(this.#i32, this.#c + C_C2S_HEAD, (head + n) | 0)
+    // the process may be waiting for room in the ring
+    this.#wakeClient()
+    return out
+  }
+
+  /**
+   * Give the process as many of these bytes as fit in the ring now.
+   * @returns the number of bytes taken; call again on activity for the rest
+   */
+  write(data: Uint8Array): number {
+    if (this.#released) return 0
+    const tail = this.#load(C_S2C_TAIL)
+    const space = this.#ringSize - ((tail - this.#load(C_S2C_HEAD)) >>> 0)
+    const n = Math.min(space, data.length)
+    if (n === 0) return 0
+    ringWrite(this.#u8, this.#s2c, this.#ringSize, tail, data.subarray(0, n))
+    Atomics.store(this.#i32, this.#c + C_S2C_TAIL, (tail + n) | 0)
+    this.#wakeClient()
+    return n
+  }
+
+  /** The other host closed: the process reads an end of file */
+  close() {
+    if (this.#released) return
+    Atomics.store(this.#i32, this.#c + C_SERVER_CLOSED, 1)
+    this.#wakeClient()
+  }
+
+  /**
+   * Give the connection back to the kernel, once the process closed its
+   * socket.
+   * @returns false if the process still has it open
+   */
+  release(): boolean {
+    if (this.#released) return true
+    if (this.#load(C_CLIENT_CLOSED) !== 1) return false
+    this.#released = true
+    Atomics.store(this.#i32, this.#c + C_STATE, CONN_FREE)
     // end the watch loop
     Atomics.add(this.#i32, this.#c + C_CLIENT_WAKE, 1)
     Atomics.notify(this.#i32, this.#c + C_CLIENT_WAKE)

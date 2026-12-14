@@ -23,6 +23,7 @@
  *   default).
  */
 import * as wt from 'node:worker_threads'
+import * as net from 'node:net'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { constants as osConstants } from 'node:os'
@@ -47,6 +48,12 @@ import type {
 import {
   ClientPipe,
   Kernel,
+  CONNECT_OK,
+  CONNECT_REFUSED,
+  CONNECT_TIMEDOUT,
+  CONNECT_HOSTUNREACH,
+  CONNECT_NETUNREACH,
+  CONNECT_FAILED,
   createMemory,
   maxProcesses,
   memoryLayout,
@@ -110,6 +117,9 @@ interface Channel {
   close(): Promise<void>
 }
 
+// An abstract Unix-domain socket address: no file, it only exists in the
+// kernel of multi-process PGlite.
+const SOCKET_DIR = '@pglite'
 // call stack of the thread of a process, see #spawn
 const WORKER_STACK_MB = 64
 // how long processes get to exit by themselves once the postmaster is gone
@@ -125,7 +135,7 @@ export class WorkerPostmaster implements AsyncDisposable {
     // clients are the sessions of this object; a socket that is neither
     // on the network nor in the file system
     ...['-c', 'listen_addresses='],
-    ...['-c', 'unix_socket_directories=@pglite'],
+    ...['-c', `unix_socket_directories=${SOCKET_DIR}`],
     // all shared memory comes from one region of the common memory
     ...['-c', 'shared_memory_type=sysv'],
     ...['-c', 'dynamic_shared_memory_type=sysv'],
@@ -153,6 +163,8 @@ export class WorkerPostmaster implements AsyncDisposable {
   readonly #runtimeDir: string
   readonly #processes = new Map<number, ProcessHandle>()
   readonly #channels = new Set<Channel>()
+  // sockets of the connections processes opened to other hosts
+  readonly #outgoing = new Set<net.Socket>()
   // the last lines of the log, for error messages
   readonly #recentLog: string[] = []
 
@@ -294,6 +306,9 @@ export class WorkerPostmaster implements AsyncDisposable {
         TZ: 'UTC',
         PGTZ: 'UTC',
         PGCLIENTENCODING: 'UTF8',
+        // for a process that connects to this very server with libpq
+        // (dblink, postgres_fdw): where the server listens
+        PGHOST: SOCKET_DIR,
         ICU_DATA: `${PGROOT}/icu`,
       },
       runtimeDir: this.#runtimeDir,
@@ -335,6 +350,9 @@ export class WorkerPostmaster implements AsyncDisposable {
         case 'kill':
           this.#kill(request.slot)
           break
+        case 'connect':
+          this.#connectOut(request.conn, request.host, request.port)
+          break
         case 'alarm': {
           const target = this.#processes.get(request.slot)
           if (!target) break
@@ -371,6 +389,87 @@ export class WorkerPostmaster implements AsyncDisposable {
     })
   }
 
+  // ---------- outgoing connections ----------
+
+  /**
+   * A process connects to another host (dblink, postgres_fdw, a
+   * subscription...). A worker cannot have the socket: it does not return
+   * to its event loop while Postgres runs. The socket lives here, and its
+   * bytes go through the connection of the kernel the process holds.
+   */
+  #connectOut(conn: number, host: string, port: number) {
+    const pipe = this.#kernel.remote(conn)
+    const socket = net.connect({ host, port })
+    socket.setNoDelay(true)
+    this.#outgoing.add(socket)
+    // received from the other host, not yet taken by the process
+    const incoming: Buffer[] = []
+    let ended = false
+    let connected = false
+
+    const pump = () => {
+      // (read before looking: nothing is sent after the process closed)
+      const closed = pipe.clientClosed
+      // process -> host
+      if (connected) {
+        for (let chunk; (chunk = pipe.read()); ) socket.write(chunk)
+      }
+      if (closed) {
+        // the process closed its socket: what it sent last still goes out
+        this.#outgoing.delete(socket)
+        if (connected) socket.end()
+        else socket.destroy()
+        socket.resume()
+        pipe.release()
+        return
+      }
+      if (!connected) return
+      // host -> process, as fast as the process reads
+      while (incoming.length > 0) {
+        const n = pipe.write(incoming[0])
+        if (n < incoming[0].length) {
+          incoming[0] = incoming[0].subarray(n)
+          break
+        }
+        incoming.shift()
+      }
+      if (incoming.length > 0) socket.pause()
+      else if (ended) pipe.close()
+      else socket.resume()
+    }
+
+    socket.on('connect', () => {
+      connected = true
+      pipe.setConnectStatus(CONNECT_OK)
+      pump()
+    })
+    socket.on('data', (chunk: Buffer) => {
+      incoming.push(chunk)
+      pump()
+    })
+    socket.on('error', (e: NodeJS.ErrnoException) => {
+      if (!connected) {
+        pipe.setConnectStatus(
+          {
+            ECONNREFUSED: CONNECT_REFUSED,
+            ETIMEDOUT: CONNECT_TIMEDOUT,
+            EHOSTUNREACH: CONNECT_HOSTUNREACH,
+            ENOTFOUND: CONNECT_HOSTUNREACH,
+            EAI_AGAIN: CONNECT_HOSTUNREACH,
+            ENETUNREACH: CONNECT_NETUNREACH,
+          }[e.code ?? ''] ?? CONNECT_FAILED,
+        )
+      }
+    })
+    socket.on('close', () => {
+      // what was received before is still for the process to read
+      ended = true
+      if (connected) pump()
+    })
+    pipe.onActivity = pump
+    pipe.watch()
+  }
+
   /** SIGKILL: not something a process handles, its thread is stopped */
   #kill(slot: number) {
     const handle = this.#processes.get(slot)
@@ -394,6 +493,8 @@ export class WorkerPostmaster implements AsyncDisposable {
     }, ORPHAN_GRACE_MS)
     void Promise.all(stragglers.map((p) => p.gone)).then(() => {
       clearTimeout(timer)
+      for (const socket of this.#outgoing) socket.destroy()
+      this.#outgoing.clear()
       this.#closed = true
       this.#whenExited(status)
     })

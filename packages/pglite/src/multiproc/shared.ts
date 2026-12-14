@@ -49,3 +49,6 @@ export type WorkerRequest =
   // setitimer(): post SIGALRM to the process in `ms` milliseconds
   // (0: not anymore). `gen` identifies the timer.
   | { type: 'alarm'; slot: number; gen: number; ms: number }
+  // connect(): open a socket to host:port and relay between it and the
+  // server's end of this connection of the kernel
+  | { type: 'connect'; conn: number; host: string; port: number }

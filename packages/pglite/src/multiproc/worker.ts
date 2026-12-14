@@ -119,6 +119,34 @@ function syncToDisk(FS: any, fd: number, dataOnly: boolean): boolean {
   }
 }
 
+// ---------- outgoing connections ----------
+
+const AF_INET6 = 10
+
+/**
+ * Host and port of a `struct sockaddr_in` or `sockaddr_in6` of the process.
+ *
+ * getaddrinfo() of the Emscripten glue does not resolve names: it makes an
+ * address up for every name. If this is such an address, the name it
+ * stands for is returned, and resolved where the socket is opened.
+ */
+function socketAddress(mod: any, addr: number): { host: string; port: number } {
+  const view = new DataView(d.memory.buffer)
+  const family = view.getUint16(addr, true)
+  const port = view.getUint16(addr + 2, false)
+  let ip: string
+  if (family === AF_INET6) {
+    const groups: string[] = []
+    for (let i = 0; i < 8; i++) {
+      groups.push(view.getUint16(addr + 8 + i * 2, false).toString(16))
+    }
+    ip = groups.join(':')
+  } else {
+    ip = [0, 1, 2, 3].map((i) => view.getUint8(addr + 4 + i)).join('.')
+  }
+  return { host: mod?.pglLookupAddr?.(ip) ?? ip, port }
+}
+
 // ---------- start ----------
 
 async function main(): Promise<number> {
@@ -150,6 +178,8 @@ async function main(): Promise<number> {
       env.pgl_host_kill = (slot: number) => toMain({ type: 'kill', slot })
       env.pgl_host_alarm = (slot: number, gen: number, ms: number) =>
         toMain({ type: 'alarm', slot, gen, ms })
+      env.pgl_host_connect = (conn: number, addr: number, _len: number) =>
+        toMain({ type: 'connect', conn, ...socketAddress(mod, addr) })
       env.fd_sync = (fd: number) => (syncToDisk(mod?.FS, fd, false) ? 0 : 29)
       env.__syscall_fdatasync = (fd: number) =>
         syncToDisk(mod?.FS, fd, true) ? 0 : -5
