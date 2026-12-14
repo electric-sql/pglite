@@ -1,5 +1,11 @@
 # @electric-sql/pglite-sync
 
+## 0.7.4
+
+### Patch Changes
+
+- 2cd700c: Always quote string values when the initial sync uses `initialInsertMethod: 'csv'`, so that text such as `\N` or a carriage return is stored unchanged.
+
 ## 0.7.3
 
 ### Patch Changes

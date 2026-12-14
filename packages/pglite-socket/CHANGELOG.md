@@ -1,5 +1,11 @@
 # @electric-sql/pglite-socket
 
+## 0.3.4
+
+### Patch Changes
+
+- 10f1a35: Run the `pglite-server --run` command through a shell, so quoted arguments, `&&` and Windows `.cmd` shims such as `npm` work, and add `--exit-after-run` to shut the server down with the command's exit code when it finishes.
+
 ## 0.3.3
 
 ### Patch Changes
