@@ -1,15 +1,14 @@
-import { tar, untar, type TarFile, REGTYPE, DIRTYPE } from 'tinytar'
-import { pglUtils } from '@electric-sql/pglite-utils'
+import type { PostgresMod } from '../postgresMod.js'
 
 export type DumpTarCompressionOptions = 'none' | 'gzip' | 'auto'
 
 export async function dumpTar(
-  FS: pglUtils.FS,
+  mod: PostgresMod,
   pgDataDir: string,
   dbname: string = 'pgdata',
   compression: DumpTarCompressionOptions = 'auto',
 ): Promise<File | Blob> {
-  const tarball = createTarball(FS, pgDataDir)
+  const tarball = createTarball(mod, pgDataDir)
   const [compressed, zipped] = await maybeZip(tarball, compression)
   const filename = dbname + (zipped ? '.tar.gz' : '.tar')
   const type = zipped ? 'application/x-gzip' : 'application/x-tar'
@@ -24,106 +23,101 @@ export async function dumpTar(
   }
 }
 
-const compressedMimeTypes = [
-  'application/x-gtar',
-  'application/x-tar+gzip',
-  'application/x-gzip',
-  'application/gzip',
-]
-
 export async function loadTar(
-  FS: pglUtils.FS,
+  mod: PostgresMod,
   file: File | Blob,
   pgDataDir: string,
 ): Promise<void> {
   let tarball = new Uint8Array(await file.arrayBuffer())
-  const filename =
-    typeof File !== 'undefined' && file instanceof File ? file.name : undefined
-  const compressed =
-    compressedMimeTypes.includes(file.type) ||
-    filename?.endsWith('.tgz') ||
-    filename?.endsWith('.tar.gz')
-  if (compressed) {
+  // Go by the content rather than by the mime type or the file name, those
+  // are often missing or wrong.
+  if (isGzipped(tarball)) {
     tarball = await unzip(tarball)
   }
+  extractTarball(mod, tarball, pgDataDir)
+}
 
-  let files
+function isGzipped(data: Uint8Array) {
+  return data.length > 2 && data[0] === 0x1f && data[1] === 0x8b
+}
+
+// The tarball itself is handled by libtar inside the WASM module (see
+// pgl_tar_create and pgl_tar_extract in pglitec.c). It never exists as a file,
+// the module streams it to or from a callback, a chunk at a time.
+function callTar(
+  mod: PostgresMod,
+  fn: (callback: number, path: number) => number,
+  callback: (data: number, length: number) => number,
+  path: string,
+  action: string,
+) {
+  const callbackPtr = mod.addFunction(callback, 'ipi')
+  const sp = mod.stackSave()
+  let errno: number
   try {
-    files = untar(tarball)
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('File is corrupted')) {
-      // The file may be compressed, but had the wrong mime type, try unzipping it
-      tarball = await unzip(tarball)
-      files = untar(tarball)
-    } else {
-      throw e
-    }
+    errno = fn(callbackPtr, mod.stringToUTF8OnStack(path))
+  } finally {
+    mod.stackRestore(sp)
+    mod.removeFunction(callbackPtr)
   }
-
-  // A data directory holds thousands of files in a few dozen directories, so
-  // create each directory once instead of walking every parent of every file.
-  // mkdirTree creates any missing parents itself.
-  const createdDirs = new Set<string>()
-  const ensureDir = (path: string) => {
-    const dir = path.replace(/\/+$/, '')
-    if (dir.length && !createdDirs.has(dir)) {
-      FS.mkdirTree(dir)
-      createdDirs.add(dir)
-    }
-  }
-
-  for (const file of files) {
-    const filePath = `${pgDataDir}/${file.name}`
-    // Ensure the directory structure exists
-    ensureDir(filePath.split('/').slice(0, -1).join('/'))
-
-    // Write the file or directory
-    if (file.type === REGTYPE) {
-      FS.writeFile(filePath, file.data)
-      const modifyTime = dateToMilliseconds(file.modifyTime)
-      FS.utime(filePath, modifyTime, modifyTime)
-    } else if (file.type === DIRTYPE) {
-      ensureDir(filePath)
-    }
+  if (errno !== 0) {
+    throw new Error(
+      `Failed to ${action}: ${mod.UTF8ToString(mod._strerror(errno))} (errno ${errno})`,
+    )
   }
 }
 
-function readDirectory(FS: pglUtils.FS, path: string) {
-  const files: TarFile[] = []
-
-  const traverseDirectory = (currentPath: string) => {
-    const entries = FS.readdir(currentPath)
-    entries.forEach((entry) => {
-      if (entry === '.' || entry === '..') {
-        return
-      }
-      const fullPath = currentPath + '/' + entry
-      const stats = FS.stat(fullPath)
-      const data = FS.isFile(stats.mode)
-        ? FS.readFile(fullPath, { encoding: 'binary' })
-        : new Uint8Array(0)
-      files.push({
-        name: fullPath.substring(path.length), // remove the root path
-        mode: stats.mode,
-        size: stats.size,
-        type: FS.isFile(stats.mode) ? REGTYPE : DIRTYPE,
-        modifyTime: stats.mtime,
-        data,
-      })
-      if (FS.isDir(stats.mode)) {
-        traverseDirectory(fullPath)
-      }
-    })
+/**
+ * Create an uncompressed tarball of everything inside a directory.
+ * The members are named relative to the directory, with a leading slash.
+ */
+export function createTarball(mod: PostgresMod, directoryPath: string) {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  callTar(
+    mod,
+    (callback, path) => mod._pgl_tar_create(path, callback),
+    (data, length) => {
+      // HEAPU8 is replaced when the memory grows, don't hold on to it
+      chunks.push(mod.HEAPU8.slice(data, data + length))
+      size += length
+      return length
+    },
+    directoryPath,
+    `create a tarball of ${directoryPath}`,
+  )
+  const tarball = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    tarball.set(chunk, offset)
+    offset += chunk.length
   }
-
-  traverseDirectory(path)
-  return files
-}
-
-export function createTarball(FS: pglUtils.FS, directoryPath: string) {
-  const files = readDirectory(FS, directoryPath)
-  const tarball = tar(files)
   return tarball
+}
+
+/**
+ * Unpack an uncompressed tarball into a directory, which is created if it
+ * does not exist.
+ */
+export function extractTarball(
+  mod: PostgresMod,
+  tarball: Uint8Array,
+  directoryPath: string,
+) {
+  mod.FS.mkdirTree(directoryPath)
+  let offset = 0
+  callTar(
+    mod,
+    (callback, path) => mod._pgl_tar_extract(callback, path),
+    (data, length) => {
+      const chunk = tarball.subarray(offset, offset + length)
+      mod.HEAPU8.set(chunk, data)
+      offset += chunk.length
+      return chunk.length
+    },
+    directoryPath,
+    `unpack the tarball into ${directoryPath}`,
+  )
 }
 
 export async function maybeZip(
@@ -229,12 +223,4 @@ export async function unzipNode(file: Uint8Array): Promise<Uint8Array> {
   const { gunzip } = await import('zlib')
   const gunzipPromise = promisify(gunzip)
   return await gunzipPromise(file)
-}
-
-function dateToMilliseconds(date: Date | number | undefined): number {
-  if (!date) {
-    return Date.now()
-  } else {
-    return typeof date === 'number' ? date * 1000 : date.getTime()
-  }
 }

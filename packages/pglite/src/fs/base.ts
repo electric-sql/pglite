@@ -66,7 +66,7 @@ export class EmscriptenBuiltinFilesystem implements Filesystem {
   async closeFs() {}
 
   async dumpTar(dbname: string, compression?: DumpTarCompressionOptions) {
-    return dumpTar(this.pg!.Module.FS, PGDATA, dbname, compression)
+    return dumpTar(this.pg!.Module, PGDATA, dbname, compression)
   }
 }
 
@@ -91,7 +91,7 @@ export abstract class BaseFilesystem implements Filesystem {
   async closeFs() {}
 
   async dumpTar(dbname: string, compression?: DumpTarCompressionOptions) {
-    return dumpTar(this.pg!.Module.FS, PGDATA, dbname, compression)
+    return dumpTar(this.pg!.Module, PGDATA, dbname, compression)
   }
 
   async init(pg: PGlite, emscriptenOptions: Partial<PostgresMod>) {

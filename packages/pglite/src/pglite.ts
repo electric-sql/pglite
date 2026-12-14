@@ -590,7 +590,7 @@ export class PGlite
         throw new Error('Database already exists, cannot load from tarball')
       }
       this.#log('pglite: loading data from tarball')
-      await loadTar(this.mod.FS, options.loadDataDir, PGDATA)
+      await loadTar(this.mod, options.loadDataDir, PGDATA)
     } else {
       // Check if the database exists in the file system, if not we run initdb
       if (pglUtils.pathExists(this.mod.FS, PGDATA + '/PG_VERSION')) {
@@ -643,7 +643,7 @@ export class PGlite
 
           if (!proxyPgData) {
             const pgdatatar = await pgliteForInitDb.dumpDataDir('none')
-            await loadTar(this.mod.FS, pgdatatar, PGDATA)
+            await loadTar(this.mod, pgdatatar, PGDATA)
           }
         } finally {
           await pgliteForInitDb.close()
@@ -735,7 +735,7 @@ export class PGlite
     pglUtils.rmdirRecursive(this.mod!.FS, ICU_DATA_PATH)
     this.#log(`pglite: loading icu data from tarball ${icuDataDir}`)
     this.mod!.FS.mkdirTree(ICU_DATA_PATH)
-    await loadTar(this.mod!.FS, icuDataDir, ICU_DATA_PATH)
+    await loadTar(this.mod!, icuDataDir, ICU_DATA_PATH)
   }
 
   #onRuntimeInitialized(mod: PostgresMod) {

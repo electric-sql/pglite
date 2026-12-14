@@ -56,6 +56,10 @@ export interface PostgresMod
   _emscripten_force_exit: (status: number) => void
   _pgl_run_atexit_funcs: () => void
   _pq_buffer_remaining_data: () => number
+  // both return 0 on success and an errno value on failure
+  _pgl_tar_create: (dirPath: number, writeCallback: number) => number
+  _pgl_tar_extract: (readCallback: number, dirPath: number) => number
+  _strerror: (errnum: number) => number
 }
 
 type PostgresFactory<T extends PostgresMod = PostgresMod> = (
