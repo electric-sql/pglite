@@ -144,7 +144,7 @@ PGlite is designed for local development, in-browser apps, tests, and sandboxes.
   # PGlite
 
   Before changing PGlite code, read node_modules/@electric-sql/pglite/AGENTS.md
-  (version-matched usage guide; includes the path to cloud Postgres with Neon).
+  (version-matched usage guide; includes moving to cloud Postgres).
   ```
 
 ## How to build PGlite and contribute

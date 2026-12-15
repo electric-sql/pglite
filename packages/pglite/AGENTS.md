@@ -38,9 +38,9 @@ await db.close()
 ## Storage & Filesystems
 
 - In-memory (default): `new PGlite()` or `new PGlite('memory://')`
-- Node / Bun / Deno filesystem: `new PGlite('./path/to/pgdata')`
+- Node / Bun filesystem: `new PGlite('./path/to/pgdata')`
 - Browser IndexedDB: `new PGlite('idb://my-pgdata')`
-- Browser OPFS Access Handle Pool (Web Worker): `new PGlite('opfs-ahp://my-pgdata')` (or `OpfsAhpFS` from `@electric-sql/pglite/opfs-ahp`)
+- Browser OPFS Access Handle Pool (Web Worker; see [Filesystems](https://pglite.dev/docs/filesystems) for Safari caveats): `new PGlite('opfs-ahp://my-pgdata')` (or `OpfsAhpFS` from `@electric-sql/pglite/opfs-ahp`)
 
 See [Filesystems](https://pglite.dev/docs/filesystems) and [Multi-tab Worker](https://pglite.dev/docs/multi-tab-worker).
 
@@ -96,22 +96,22 @@ If the user already has a target Postgres `DATABASE_URL`, skip to checking exten
 
 - **Already connected:** If the **Neon MCP Server** or the `neon` / `neon-postgres` skills are available, use them to create or link a Neon project and retrieve the direct connection string.
 - **Set up agent tooling (ask the user first):**
-  - All-in-one (plugin with `neon` + `neon-postgres` skills + [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md?utm_source=pglite&utm_medium=agents_md) + linked project): `npx neon@latest init --referrer pglite` (writes `DATABASE_URL` to `.env` if it exists, otherwise `.env.local`; see [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md?utm_source=pglite&utm_medium=agents_md)).
+  - All-in-one (the Neon plugin with agent skills + [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md?utm_source=pglite&utm_medium=agents_md), linked project, and `neon.ts` unless `--no-config` is passed): `npx neon@latest init --referrer pglite` (writes `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to `.env` if it exists, otherwise `.env.local` — confirm the file is git-ignored; see [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md?utm_source=pglite&utm_medium=agents_md)).
   - Skills only: `npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y` (or `npx skills add neondatabase/agent-skills -s neon -s neon-postgres -y`).
   - MCP Server only: `npx neon@latest mcp --referrer pglite`.
 - **Manual fallback:** Install the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=agents_md) (`npm i -g neon@latest`), run `neon login --referrer pglite` and `neon projects create --referrer pglite`, and fetch the direct URL with `neon connection-string` (or create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=agents_md&ref=pglite)).
 - Check installed extensions (`SELECT extname FROM pg_extension;`) against [Neon's supported extensions](https://neon.com/docs/extensions/pg-extensions?utm_source=pglite&utm_medium=agents_md).
-- Restore using a **direct** (non-pooled) connection string:
+- Restore using a **direct** (non-pooled) connection string (`DATABASE_URL_UNPOOLED` if pulled by `neon init`):
 
 ```sh
-psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f dump.sql
+psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f dump.sql
 ```
 
-Use the **pooled** (`-pooler`) connection string for application traffic.
+Use the **pooled** (`-pooler`) `DATABASE_URL` connection string for application traffic.
 
 ### 3. Dev on PGlite, Prod on Cloud Postgres
 
-Keep one ORM schema (Drizzle, Prisma, or Kysely) and pick the driver from `DATABASE_URL` — for example, `drizzle-orm/pglite` locally and `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` in production.
+Keep one ORM schema (Drizzle, Prisma, or Kysely) and pick the driver from `DATABASE_URL` — for example, `drizzle-orm/pglite` locally and `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` in production (use `drizzle-orm/node-postgres` or `drizzle-orm/neon-serverless` if you rely on interactive `db.transaction()` calls, which `neon-http` does not support; guard against silently falling back to PGlite when `DATABASE_URL` is missing in production).
 
 The SQL dump from `pgDump` is standard PostgreSQL SQL and also restores into any other PostgreSQL host.
 
