@@ -90,8 +90,12 @@ await pg.close()
 
 ### 2. Provision Neon and Restore
 
-- If the **Neon MCP Server** or the `neon-postgres` / `neon` skill is available, use it to create a Neon project and retrieve `DATABASE_URL`.
-- Otherwise, create a project via the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=agents_md) or the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=agents_md&ref=pglite).
+- **Already connected:** If the **Neon MCP Server** or the `neon` / `neon-postgres` skills are available, use them to create or link a Neon project and retrieve the direct connection string.
+- **Set up agent tooling (ask the user first):**
+  - All-in-one (plugin with `neon` + `neon-postgres` skills + [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md) + linked project): `npx neon@latest init` (pass `--claimable` to provision a project without signing up first; see [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md)).
+  - Skills only: `npx neon@latest skills -s neon -s neon-postgres -y` (or `npx skills add neondatabase/agent-skills -s neon -s neon-postgres -y`).
+  - MCP Server only: `npx neon@latest mcp`.
+- **Manual fallback:** Install the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=agents_md) (`npm i -g neon@latest`), run `neon login` and `neon projects create`, and fetch the direct URL with `neon connection-string` (or create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=agents_md&ref=pglite)).
 - Check installed extensions (`SELECT extname FROM pg_extension;`) against [Neon's supported extensions](https://neon.com/docs/extensions/pg-extensions?utm_source=pglite&utm_medium=agents_md).
 - Restore using a **direct** (non-pooled) connection string:
 
