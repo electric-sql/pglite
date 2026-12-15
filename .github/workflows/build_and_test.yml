@@ -69,6 +69,7 @@ jobs:
           path: |
             packages/pglite/release
             packages/pglite-tools/release
+            packages/psql-websockets/release
             packages/pglite-extensions/pglite-*/release
           key: wasm-build-${{ steps.postgres-pglite-commit-id.outputs.hash }}-pglite-${{ steps.pglite-version.outputs.version }}
 
@@ -102,6 +103,14 @@ jobs:
         with:
           name: pglite-tools-release-files-node-v22.x
           path: ./packages/pglite-tools/release/**
+          retention-days: 30
+
+      - name: Upload psql-websockets WASM build artifacts to Github artifacts
+        id: upload-psql-websockets-release-files
+        uses: actions/upload-artifact@v7
+        with:
+          name: psql-websockets-release-files-node-v22.x
+          path: ./packages/psql-websockets/release/**
           retention-days: 30
 
       - name: Upload pglite-tools distribution artifact
@@ -328,6 +337,12 @@ jobs:
           name: pglite-interim-build-files-node-v22.x
           path: ./packages/pglite/release
 
+      - name: Download psql-websockets WASM build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: psql-websockets-release-files-node-v22.x
+          path: ./packages/psql-websockets/release
+
       - name: Download pglite-tools WASM build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -350,7 +365,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build REPL and benchmark packages needed for examples
-        run: pnpm --filter "@electric-sql/pglite-react" --filter "@electric-sql/pglite-repl" --filter "benchmark"  build
+        run: pnpm --filter "@electric-sql/pglite-react" --filter "@electric-sql/pglite-repl" --filter "@electric-sql/psql-websockets" --filter "benchmark"  build
 
       - name: Download PGlite web build artifacts
         uses: actions/download-artifact@v8
@@ -491,6 +506,12 @@ jobs:
         with:
           name: pglite-interim-build-files-node-v22.x
           path: ./packages/pglite/release
+
+      - name: Download psql-websockets WASM build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: psql-websockets-release-files-node-v22.x
+          path: ./packages/psql-websockets/release
 
       - name: Download pglite-tools build artifacts
         uses: actions/download-artifact@v8
