@@ -33,7 +33,7 @@ Passing `--no-owner` and `--no-privileges` omits `ALTER ... OWNER TO postgres` s
 If the user already has a target Postgres `DATABASE_URL`, skip ahead to step 3. To provision a Neon project, choose whichever option matches the current environment (check with the user before running interactive setup commands):
 
 1. **Neon MCP Server / `neon-postgres` skill (if already available):** Use the Neon MCP tools or `neon` / `neon-postgres` skills to create or link a project and retrieve the direct connection string.
-2. **All-in-one agent setup (`neon init`, recommended when not yet set up):** Run `npx neon@latest init --referrer pglite` ([`neon init` reference](https://neon.com/docs/cli/init.md?utm_source=pglite&utm_medium=skill)). It installs the Neon plugin (which bundles the `neon` and `neon-postgres` skills plus the [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md?utm_source=pglite&utm_medium=skill)), links or creates a project, and writes `DATABASE_URL` into `.env` if it exists (otherwise `.env.local`).
+2. **All-in-one agent setup (`neon init`, recommended when not yet set up):** Run `npx neon@latest init --referrer pglite` ([`neon init` reference](https://neon.com/docs/cli/init.md?utm_source=pglite&utm_medium=skill)). It installs the Neon plugin (agent skills plus the [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md?utm_source=pglite&utm_medium=skill)), links or creates a project, writes `neon.ts` (unless `--no-config` is passed), and writes `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) into `.env` if it exists (otherwise `.env.local` — confirm the file is git-ignored).
    - To install **only the skills** (`neon` + `neon-postgres`, since `neon-postgres` builds on `neon`):
      ```bash
      npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y
@@ -61,17 +61,17 @@ Confirm each non-default extension in `dump.sql` is supported on the target host
 
 ## 4. Restore the Dump
 
-Restore the SQL dump into the target database using `psql`:
+Restore the SQL dump into the target database using a **direct** (non-pooled) connection string (`DATABASE_URL_UNPOOLED` if pulled by `neon init`):
 
 ```bash
-psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f dump.sql
+psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f dump.sql
 ```
 
 After restoring, spot-check tables and row counts (and confirm `search_path` if your schema uses non-`public` schemas).
 
 ## 5. Dev on PGlite, Prod on Cloud Postgres
 
-You do not have to give up PGlite locally after deploying to cloud Postgres. Keep a single schema and switch the driver by environment.
+You do not have to give up PGlite locally after deploying to cloud Postgres. Keep a single schema and switch the driver by environment (load `.env` / `.env.local` with `node --env-file=.env` or `dotenv` when running outside a framework that loads env files automatically).
 
 ### Drizzle Example (PGlite + Neon)
 
@@ -89,10 +89,15 @@ export function createDb() {
     const sql = neon(process.env.DATABASE_URL)
     return drizzleNeon({ client: sql, schema })
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL is required in production')
+  }
   const client = new PGlite('./pgdata')
   return drizzlePglite({ client, schema })
 }
 ```
+
+Note that `drizzle-orm/neon-http` sends one-shot queries over HTTP and does not support interactive `db.transaction()` calls (unlike PGlite). If the app uses interactive transactions, use `drizzle-orm/node-postgres` (`pg`) on Node servers or `drizzle-orm/neon-serverless` (WebSockets) in serverless/edge runtimes.
 
 For Drizzle configuration and migrations with Neon, see the [Neon Drizzle guide](https://neon.com/docs/guides/drizzle.md?utm_source=pglite&utm_medium=skill) and [Neon Serverless driver docs](https://neon.com/docs/serverless/serverless-driver.md?utm_source=pglite&utm_medium=skill).
 
