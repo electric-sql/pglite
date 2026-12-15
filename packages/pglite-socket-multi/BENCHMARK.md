@@ -64,8 +64,8 @@ Transactions per second (higher is better); in brackets, the share of native.
 | Primary-key select, prepared   |       8 | 231,465 | 52,410 (23%) | 38,675 (17%) |  36,394 (16%) |
 | New connection per transaction |       1 |     448 |    18.6 (4%) |    9.96 (2%) |     9.96 (2%) |
 | New connection per transaction |       4 |   1,852 |    66.3 (4%) |    34.4 (2%) |     34.8 (2%) |
-| Return 10,000 rows             |       1 |     480 |    19.8 (4%) |    162 (34%) |     144 (30%) |
-| Return 10,000 rows             |       4 |   1,630 |    84.7 (5%) |    584 (36%) |     518 (32%) |
+| Return 10,000 rows             |       1 |     485 |    362 (75%) |    162 (33%) |     144 (30%) |
+| Return 10,000 rows             |       4 |   1,666 |    958 (58%) |    584 (35%) |     518 (31%) |
 | Aggregate over 1M rows         |       1 |    16.8 |   8.96 (53%) |   2.85 (17%) |    3.17 (19%) |
 | Aggregate over 1M rows         |       4 |    56.8 |   22.5 (40%) |   9.35 (16%) |    10.8 (19%) |
 | Join + sort                    |       1 |     114 |   64.5 (57%) |   24.7 (22%) |    23.1 (20%) |
@@ -79,6 +79,14 @@ Transactions per second (higher is better); in brackets, the share of native.
 | Simple update                  |       8 |  38,587 |  8,422 (22%) |  6,200 (16%) |   6,248 (16%) |
 | 1,000-row insert               |       1 |   1,005 |    637 (63%) |    308 (31%) |     261 (26%) |
 | 1,000-row insert               |       4 |   1,167 |    308 (26%) |    57.7 (5%) |     74.6 (6%) |
+
+The native and split-memory figures for "Return 10,000 rows" were measured
+again on 2026-12-15 with the same settings (3 runs of 15 seconds), after a fix
+in `pglite-socket-multi`: the server did not set `TCP_NODELAY` on its client
+sockets, so the end of a result waited about 40 ms for the client's delayed
+ACK. Before the fix split memory reached 19.8 tps with 1 client and 84.7 with 4. The multi-memory and linked-memory figures are from the original run.
+Results of about 100 rows or more were affected too; the other scenarios
+were not measured again.
 
 Resources (lower is better):
 
@@ -229,9 +237,10 @@ Speed-up from workers, relative to the same implementation with 0 workers:
 - **Split memory is the fastest of the three in almost every scenario.** It is
   roughly 1.3–2× faster than the other two on point queries and TPC-B, and
   2.5–3× faster on scans, joins and JSONB.
-- **Split memory loses on large result sets.** Returning 10,000 rows runs at
-  about 20 tps against 160 for multi-memory, 7–8× slower. The cause has not
-  been investigated; it is the obvious thing to fix next.
+- **Split memory also leads on large result sets,** since the `TCP_NODELAY`
+  fix. Returning 10,000 rows runs at 75% of native with 1 client and 58% with
+  4 (the 4-client runs ranged from 706 to 1,147 tps), 1.6–2.2× faster than the
+  other two.
 - **Multi-memory and linked memory perform the same.** They are within noise of
   each other on nearly every scenario.
 - **Against native, single client:** split memory reaches 45–65% of native for
@@ -268,7 +277,8 @@ Speed-up from workers, relative to the same implementation with 0 workers:
   packages, so its own verification steps did not run; its server and CLI
   packages were built separately against that core.
 - Split memory was measured from a build snapshot of commit `0f61fa1` plus one
-  small uncommitted option (`env`), which does not affect query execution.
+  small uncommitted option (`env`), which does not affect query execution. The
+  "Return 10,000 rows" figures add the `TCP_NODELAY` fix.
 
 ## Raw data and scripts
 

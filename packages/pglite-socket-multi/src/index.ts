@@ -162,6 +162,9 @@ export class PGLiteSocketMultiServer extends EventTarget {
       return
     }
 
+    // as Postgres does for its sockets: without it the end of a result waits
+    // for the client's delayed ACK (40 ms)
+    socket.setNoDelay(true)
     // nothing is read from the client before its backend is there
     socket.pause()
     this.clients.set(socket, null)
