@@ -771,6 +771,36 @@ await testEsmCjsAndDTC(async (importType) => {
       expect(res[0].affectedRows).toEqual(2)
     })
 
+    for (const method of ['query', 'exec'] as const) {
+      for (const nextMethod of ['query', 'exec'] as const) {
+        it(`does not return failed ${method} COPY output from a later ${nextMethod}`, async () => {
+          await expect(
+            db[method](
+              "COPY (SELECT 10000 / (10000 - i) FROM generate_series(1, 10000) AS t(i)) TO '/dev/blob'",
+            ),
+          ).rejects.toThrow('division by zero')
+
+          const result = await db[nextMethod](
+            "COPY (SELECT 'fresh') TO '/dev/blob'",
+          )
+          const copy = Array.isArray(result) ? result[0] : result
+          expect(await copy.blob?.text()).toBe('fresh\n')
+        })
+      }
+
+      it(`does not attach failed ${method} COPY output to a SELECT`, async () => {
+        await expect(
+          db[method](
+            "COPY (SELECT 10000 / (10000 - i) FROM generate_series(1, 10000) AS t(i)) TO '/dev/blob'",
+          ),
+        ).rejects.toThrow('division by zero')
+
+        const result = await db.query('SELECT 42 AS value')
+        expect(result.rows).toEqual([{ value: 42 }])
+        expect(result.blob).toBeUndefined()
+      })
+    }
+
     it('copy to/from blob', async () => {
       await db.exec(`
         CREATE TABLE IF NOT EXISTS test (
