@@ -286,6 +286,12 @@ jobs:
           name: pglite-tools-release-files-node-v22.x
           path: ./packages/pglite-tools/release/
 
+      - name: Download psql-websockets WASM build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: psql-websockets-release-files-node-v22.x
+          path: ./packages/psql-websockets/release
+
       - name: Download pglite-extensions build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -300,6 +306,13 @@ jobs:
 
       - name: Build pg-protocol
         run: pnpm --filter "@electric-sql/pg-protocol" build
+
+      # docs needs it, but it doesn't depend on pglite, so the filters below skip it
+      - name: Build, typecheck and test psql-websockets
+        run: |
+          pnpm --filter "@electric-sql/psql-websockets" build
+          pnpm --filter "@electric-sql/psql-websockets" typecheck
+          pnpm --filter "@electric-sql/psql-websockets" test
 
       - name: Build packages
         run: pnpm --filter="...^pglite" build
