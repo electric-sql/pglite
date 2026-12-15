@@ -20,7 +20,7 @@
 - [REPL Component](https://pglite.dev/docs/repl): embedding an interactive SQL REPL in web apps
 - [ORM and Query Builder Support](https://pglite.dev/docs/orm-support): Drizzle, Prisma, Kysely, and `node-postgres` integration
 - [Sync using Electric](https://pglite.dev/docs/sync): syncing a subset of server-side Postgres into PGlite
-- [PGlite + Neon: local dev to cloud Postgres](https://pglite.dev/docs/pglite-neon): when to move to cloud Postgres, `pgDump` and `psql` restore, dev/prod ORM setup, and cloud branching
+- [Moving from PGlite to cloud Postgres](https://pglite.dev/docs/moving-to-cloud-postgres): when to move to cloud Postgres, `pgDump` and `psql` restore, dev/prod ORM setup, and cloud branching
 - [PGlite Socket](https://pglite.dev/docs/pglite-socket): wire-protocol socket bridge for connecting `psql` and Postgres clients
 - [pglite-tools](https://pglite.dev/docs/pglite-tools): WASM `pg_dump` (`pgDump`) and helper tools
 - [Pre-populated FS](https://pglite.dev/docs/prepopulatedfs): pre-initialized Postgres data directories for faster cold starts
@@ -30,7 +30,7 @@
 
 ## Moving to cloud Postgres
 
-- [PGlite + Neon: local dev to cloud Postgres](https://pglite.dev/docs/pglite-neon): dump with `pgDump`, restore into Neon (or any Postgres host), and pair PGlite locally with Neon in production
+- [Moving from PGlite to cloud Postgres](https://pglite.dev/docs/moving-to-cloud-postgres): dump with `pgDump`, restore into Neon (or any Postgres host), and pair PGlite locally with cloud Postgres in production
 - [Neon docs for agents](https://neon.com/docs/llms.txt?utm_source=pglite&utm_medium=llms_txt): full index of Neon documentation in agent-ready markdown
 - [Neon agent skills and MCP](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=llms_txt): agent skills and the Neon MCP Server for provisioning and managing cloud Postgres
 
