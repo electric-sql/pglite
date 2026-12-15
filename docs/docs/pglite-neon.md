@@ -22,10 +22,10 @@ PGlite is open source and maintained by [Neon](https://neon.com?utm_source=pglit
 
 ## Fastest path: let your coding agent do it
 
-If you use a coding agent (Claude Code, Cursor, Codex, etc.), you can install the [`pglite` skill](https://github.com/neondatabase/agent-skills/tree/main/skills/pglite) alongside the [Neon agent skills and MCP server](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=docs_pglite_neon):
+If you use a coding agent (Claude Code, Cursor, Codex, etc.), you can install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) alongside the [Neon agent skills and MCP server](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=docs_pglite_neon):
 
 ```bash
-npx skills add neondatabase/agent-skills -s pglite
+npx skills add electric-sql/pglite
 ```
 
 Once connected with the Neon MCP server (or the `neon-postgres` skill), prompt your agent with something like:
