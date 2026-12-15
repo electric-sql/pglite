@@ -42,6 +42,33 @@ await testEsmCjsAndDTC(async (importType) => {
       expect(result.fields[0].name).toBe('\ufeffcolumn')
     })
 
+    for (const format of ['hex', 'escape']) {
+      it(`decodes bytea in ${format} output format`, async () => {
+        await db.exec(`SET bytea_output = '${format}'`)
+        const bytes = Uint8Array.from({ length: 256 }, (_, i) => i)
+        const result = await db.query<{ bytes: Uint8Array }>(
+          'SELECT $1::bytea AS bytes',
+          [bytes],
+        )
+        expect(result.rows[0].bytes).toEqual(bytes)
+
+        const [exported] = await db.exec(
+          "SELECT decode('005c417fff', 'hex') AS bytes, ''::bytea AS empty, ARRAY[decode('005c417fff', 'hex'), NULL, ''::bytea] AS array",
+        )
+        expect(exported.rows).toEqual([
+          {
+            bytes: Uint8Array.from([0, 92, 65, 127, 255]),
+            empty: new Uint8Array(),
+            array: [
+              Uint8Array.from([0, 92, 65, 127, 255]),
+              null,
+              new Uint8Array(),
+            ],
+          },
+        ])
+      })
+    }
+
     it('exec', async () => {
       await db.exec(`
       CREATE TABLE IF NOT EXISTS test (
