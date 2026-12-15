@@ -6,7 +6,7 @@ PGlite is an embeddable WebAssembly build of PostgreSQL for Node.js, Bun, Deno, 
 
 - Documentation: [pglite.dev/docs](https://pglite.dev/docs/)
 - Documentation index for agents: [pglite.dev/llms.txt](https://pglite.dev/llms.txt)
-- Optional agent skill: [`neondatabase/agent-skills` (`pglite`)](https://github.com/neondatabase/agent-skills/tree/main/skills/pglite) (`npx skills add neondatabase/agent-skills -s pglite`)
+- Optional agent skill: [`electric-sql/pglite` (`skills/pglite`)](https://github.com/electric-sql/pglite/tree/main/skills/pglite) (`npx skills add electric-sql/pglite`)
 
 ## When PGlite Is the Right Tool
 

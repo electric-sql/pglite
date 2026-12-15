@@ -167,10 +167,10 @@ PGlite is designed for local development, in-browser apps, tests, and sandboxes.
 
 ## Using PGlite with AI agents
 
-- **Agent skill:** Install the [`pglite` skill](https://github.com/neondatabase/agent-skills/tree/main/skills/pglite) for Claude Code, Cursor, Codex, and other agent clients:
+- **Agent skill:** Install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) for Claude Code, Cursor, Codex, and other agent clients:
 
   ```bash
-  npx skills add neondatabase/agent-skills -s pglite
+  npx skills add electric-sql/pglite
   ```
 
 - **Documentation index:** Point coding agents at [`https://pglite.dev/llms.txt`](https://pglite.dev/llms.txt).
