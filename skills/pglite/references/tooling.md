@@ -14,7 +14,7 @@ Official docs: [PGlite Socket](https://pglite.dev/docs/pglite-socket) · [pglite
 ## `pgDump` (`@electric-sql/pglite-tools`)
 
 - WASM build of `pg_dump` exported from `@electric-sql/pglite-tools/pg_dump`.
-- Useful for minor-version PGlite upgrades ([Upgrade Path](https://pglite.dev/docs/upgrade)) and exporting data to cloud Postgres ([Moving to Cloud Postgres (Neon)](moving-to-neon.md)).
+- Useful for PGlite version-to-version upgrades ([Upgrade Path](https://pglite.dev/docs/upgrade)) and exporting data to cloud Postgres ([Moving to Cloud Postgres](moving-to-cloud-postgres.md)).
 - Caveat: runs `DEALLOCATE ALL;` on the single connection after each dump.
 
 <!-- TODO(pglite): Add pgDump options, custom args, and restore caveats -->

@@ -20,4 +20,4 @@ Official docs: [Getting Started](https://pglite.dev/docs/) · [PGlite API](https
 ## CI Patterns
 
 - PGlite tests run in standard Node/Bun CI runners with no Postgres service container required.
-- For end-to-end tests against production-like multi-connection Postgres or preview environments, pair local PGlite tests with [Neon branching](moving-to-neon.md#6-cloud-branching-for-prs-and-previews).
+- For end-to-end tests against production-like multi-connection Postgres or preview environments, pair local PGlite tests with [cloud branching](moving-to-cloud-postgres.md#6-cloud-branching-for-prs-and-previews).

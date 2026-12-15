@@ -7,7 +7,7 @@ Official docs: [ORM and Query Builder Support](https://pglite.dev/docs/orm-suppo
 ## Drizzle ORM
 
 - Use `drizzle-orm/pglite` with a `PGlite` client instance for local dev and tests.
-- To deploy the same schema to cloud Postgres (Neon), swap to `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` based on `DATABASE_URL` — see [Moving to Cloud Postgres (Neon)](moving-to-neon.md#5-dev-on-pglite-prod-on-neon).
+- To deploy the same schema to cloud Postgres, swap the driver based on `DATABASE_URL` (for example `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` with Neon) — see [Moving to Cloud Postgres](moving-to-cloud-postgres.md#5-dev-on-pglite-prod-on-cloud-postgres).
 
 <!-- TODO(pglite): Add Drizzle kit migration workflow with PGlite -->
 

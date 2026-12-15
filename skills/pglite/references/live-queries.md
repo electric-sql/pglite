@@ -13,7 +13,7 @@ Official docs: [Live Queries](https://pglite.dev/docs/live-queries) · [React Ho
 ## Framework Integrations
 
 - **React:** `@electric-sql/pglite-react` (`PGliteProvider`, `usePGlite`, `useLiveQuery`, `useLiveIncrementalQuery`)
-- **Vue:** `@electric-sql/pglite-vue` (`providePGlite`, `usePGlite`, `useLiveQuery`)
+- **Vue:** `@electric-sql/pglite-vue` (`providePGlite`, `injectPGlite`, `useLiveQuery`, `useLiveIncrementalQuery`)
 
 <!-- TODO(pglite): Add React and Vue component examples and SSR/hydration caveats -->
 

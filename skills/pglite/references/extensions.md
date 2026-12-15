@@ -13,10 +13,10 @@ Official docs: [Extensions Catalog](https://pglite.dev/extensions/) · [Extensio
 
 ## External WASM Extensions (`pgvector`, PostGIS, etc.)
 
-- `pgvector`: `@electric-sql/pglite/vector` (or dedicated extension packages such as `@electric-sql/pglite-postgis`, `@electric-sql/pglite-pgvector`, `@electric-sql/pglite-age`)
+- Install dedicated extension packages such as `@electric-sql/pglite-pgvector` (`import { vector } from '@electric-sql/pglite-pgvector'`), `@electric-sql/pglite-postgis`, and `@electric-sql/pglite-age`.
 
-<!-- TODO(pglite): Verify exact package names/exports for pgvector, PostGIS, and other ported extensions -->
+<!-- TODO(pglite): Add usage snippets for pgvector, PostGIS, and other ported extensions -->
 
 ## Compatibility When Moving to Cloud Postgres
 
-- Before dumping a PGlite database to Neon or another hosted Postgres, confirm the target host supports every extension enabled in `pg_extension`. See [Moving to Cloud Postgres (Neon)](moving-to-neon.md).
+- Before dumping a PGlite database to a cloud or managed Postgres provider (such as Neon), confirm the target host supports every extension enabled in `pg_extension`. See [Moving to Cloud Postgres](moving-to-cloud-postgres.md).

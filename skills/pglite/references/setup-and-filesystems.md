@@ -23,7 +23,7 @@ Official docs: [Getting Started](https://pglite.dev/docs/) · [Filesystems](http
 | Any | Ephemeral in-memory | `memory://` (default) | Fast, discarded on close/reload |
 | Node / Bun / Deno | Native filesystem | `./path/to/pgdata` | Persists across restarts via NodeFS |
 | Browser | IndexedDB | `idb://my-pgdata` | Works on main thread and workers |
-| Browser (Worker) | OPFS Access Handle Pool | `@electric-sql/pglite/opfs-ahp` | Higher performance; requires Web Worker |
+| Browser (Worker) | OPFS Access Handle Pool | `opfs-ahp://my-pgdata` (or `OpfsAhpFS` from `@electric-sql/pglite/opfs-ahp`) | Higher performance; requires Web Worker |
 
 <!-- TODO(pglite): Add OPFS-AHP worker setup, relaxedDurability guidance, and multi-tab locking/PGliteWorker details -->
 
