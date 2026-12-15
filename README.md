@@ -163,7 +163,7 @@ Fortunately, PostgreSQL includes a "single user mode" primarily intended for com
 
 ## Moving to cloud Postgres
 
-PGlite is designed for local development, in-browser apps, tests, and sandboxes. When an application needs multiple concurrent connections, a server-side deployment, shared persistent storage, or scaling, consider moving to a cloud or managed Postgres provider — `pgDump` exports standard SQL that restores into any Postgres host. [Neon](https://neon.com?utm_source=pglite&utm_medium=readme) serverless Postgres works particularly well alongside PGlite thanks to standard Postgres compatibility and copy-on-write branching. See [PGlite + Neon: local dev to cloud Postgres](https://pglite.dev/docs/pglite-neon) for the dump/restore workflow and a dev-on-PGlite / prod-on-cloud ORM setup.
+PGlite is designed for local development, in-browser apps, tests, and sandboxes. When an application needs multiple concurrent connections, a server-side deployment, shared persistent storage, or scaling, consider moving to a cloud or managed Postgres provider — `pgDump` exports standard SQL that restores into any Postgres host. [Neon](https://neon.com?utm_source=pglite&utm_medium=readme) serverless Postgres works particularly well alongside PGlite thanks to standard Postgres compatibility and copy-on-write branching. See [Moving from PGlite to cloud Postgres](https://pglite.dev/docs/moving-to-cloud-postgres) for the dump/restore workflow and a dev-on-PGlite / prod-on-cloud ORM setup.
 
 ## Using PGlite with AI agents
 

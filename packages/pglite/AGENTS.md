@@ -115,4 +115,4 @@ Keep one ORM schema (Drizzle, Prisma, or Kysely) and pick the driver from `DATAB
 
 The SQL dump from `pgDump` is standard PostgreSQL SQL and also restores into any other PostgreSQL host.
 
-For the full walkthrough, see [PGlite + Neon: local dev to cloud Postgres](https://pglite.dev/docs/pglite-neon) and [Neon docs for agents](https://neon.com/docs/llms.txt?utm_source=pglite&utm_medium=agents_md).
+For the full walkthrough, see [Moving from PGlite to cloud Postgres](https://pglite.dev/docs/moving-to-cloud-postgres) and [Neon docs for agents](https://neon.com/docs/llms.txt?utm_source=pglite&utm_medium=agents_md).
