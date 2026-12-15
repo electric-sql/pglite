@@ -1,8 +1,8 @@
 # PGlite + Neon: local dev to cloud Postgres
 
-PGlite gives you a full PostgreSQL database in WebAssembly with no background daemon or external dependencies. Because it speaks standard Postgres SQL, you can develop and test locally on PGlite and move to a hosted Postgres database when your application needs a server-side deployment.
+PGlite gives you a full PostgreSQL database in WebAssembly with no background daemon or external dependencies. Because it speaks standard Postgres SQL, you can develop and test locally on PGlite and move to a cloud or managed Postgres provider when your application needs multiple concurrent connections, a server-side deployment, shared storage, or scaling.
 
-PGlite is open source and maintained by [Neon](https://neon.com?utm_source=pglite&utm_medium=docs_pglite_neon) (part of Databricks), which makes Neon serverless Postgres a natural cloud pairing when you are ready for a hosted database.
+[Neon](https://neon.com?utm_source=pglite&utm_medium=docs_pglite_neon) serverless Postgres works particularly well alongside PGlite: it runs standard Postgres, offers copy-on-write branching that mirrors throwaway local PGlite databases, supports the same ORMs and SQL schemas, and is maintained by the same team (part of Databricks).
 
 ## When to stay on PGlite and when to move
 
@@ -26,10 +26,10 @@ If you use a coding agent (Claude Code, Cursor, Codex, etc.), install the [`pgli
 
 ```bash
 npx skills add electric-sql/pglite
-npx neon@latest init
+npx neon@latest init --referrer pglite
 ```
 
-`npx neon@latest init` installs the Neon plugin (`neon` + `neon-postgres` skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, and pulls `DATABASE_URL` into `.env` (pass `--claimable` if you don't have a Neon account yet). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_pglite_neon) for skills-only (`npx neon@latest skills -s neon -s neon-postgres -y`) or MCP-only (`npx neon@latest mcp`) setup.
+`npx neon@latest init --referrer pglite` installs the Neon plugin (`neon` + `neon-postgres` skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, and pulls `DATABASE_URL` into `.env` (or `.env.local` if `.env` does not exist). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_pglite_neon) for skills-only (`npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y`) or MCP-only (`npx neon@latest mcp --referrer pglite`) setup.
 
 Then prompt your agent with something like:
 
