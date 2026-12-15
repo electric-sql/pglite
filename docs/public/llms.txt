@@ -18,9 +18,8 @@
 - [Bundler Support](https://pglite.dev/docs/bundler-support): Vite, Next.js, and bundler configuration for WASM assets
 - [Multi-tab Worker](https://pglite.dev/docs/multi-tab-worker): sharing a single PGlite instance across browser tabs with `PGliteWorker`
 - [REPL Component](https://pglite.dev/docs/repl): embedding an interactive SQL REPL in web apps
-- [ORM and Query Builder Support](https://pglite.dev/docs/orm-support): Drizzle, Prisma, Kysely, and `node-postgres` integration
-- [Sync using Electric](https://pglite.dev/docs/sync): syncing a subset of server-side Postgres into PGlite
-- [Moving from PGlite to cloud Postgres](https://pglite.dev/docs/moving-to-cloud-postgres): when to move to cloud Postgres, `pgDump` and `psql` restore, dev/prod ORM setup, and cloud branching
+- [ORM and Query Builder Support](https://pglite.dev/docs/orm-support): e.g. Drizzle, Prisma, Kysely, and `node-postgres` integration
+- [Sync using Electric](https://pglite.dev/docs/sync): syncing a subset of server-side Postgres into PGlite (alpha, one-way)
 - [PGlite Socket](https://pglite.dev/docs/pglite-socket): wire-protocol socket bridge for connecting `psql` and Postgres clients
 - [pglite-tools](https://pglite.dev/docs/pglite-tools): WASM `pg_dump` (`pgDump`) and helper tools
 - [Pre-populated FS](https://pglite.dev/docs/prepopulatedfs): pre-initialized Postgres data directories for faster cold starts
@@ -36,7 +35,8 @@
 
 ## Optional
 
-- [Extensions Catalog](https://pglite.dev/extensions/): bundled `contrib/*` extensions, `pgvector`, PostGIS, Apache AGE, and more
+- [Extensions Catalog](https://pglite.dev/extensions/): bundled `contrib/*` extensions, plus external packages for `pgvector`, PostGIS, Apache AGE, and more
+- [Apache AGE Extension](https://pglite.dev/extensions/age): graph database capabilities using Cypher alongside standard SQL
 - [Extension Development](https://pglite.dev/extensions/development): porting Postgres extensions and writing PGlite plugins
 - [Examples](https://pglite.dev/examples): interactive browser and runtime examples
 - [Benchmarks](https://pglite.dev/benchmarks): performance benchmarks across runtimes and filesystems
