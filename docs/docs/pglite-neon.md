@@ -22,13 +22,16 @@ PGlite is open source and maintained by [Neon](https://neon.com?utm_source=pglit
 
 ## Fastest path: let your coding agent do it
 
-If you use a coding agent (Claude Code, Cursor, Codex, etc.), you can install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) alongside the [Neon agent skills and MCP server](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=docs_pglite_neon):
+If you use a coding agent (Claude Code, Cursor, Codex, etc.), install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) and set up Neon's agent tooling (skills and the [Neon MCP server](https://neon.com/docs/ai/neon-mcp-server?utm_source=pglite&utm_medium=docs_pglite_neon)):
 
 ```bash
 npx skills add electric-sql/pglite
+npx neon@latest init
 ```
 
-Once connected with the Neon MCP server (or the `neon-postgres` skill), prompt your agent with something like:
+`npx neon@latest init` installs the Neon plugin (`neon` + `neon-postgres` skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, and pulls `DATABASE_URL` into `.env` (pass `--claimable` if you don't have a Neon account yet). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_pglite_neon) for skills-only (`npx neon@latest skills -s neon -s neon-postgres -y`) or MCP-only (`npx neon@latest mcp`) setup.
+
+Then prompt your agent with something like:
 
 > "Move my PGlite database in `./pgdata` to Neon and configure Drizzle to use PGlite locally and Neon in production."
 
