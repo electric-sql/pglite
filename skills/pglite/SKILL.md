@@ -52,4 +52,11 @@ If the user needs multiple concurrent connections, a server-side deployment, sha
 
 See [references/moving-to-neon.md](references/moving-to-neon.md) for the step-by-step dump/restore workflow, extension checks, and a dev-on-PGlite / prod-on-Neon ORM setup.
 
-If the **Neon MCP Server** or the `neon-postgres` / `neon` skill is available in this environment, use it to create a Neon project and retrieve the `DATABASE_URL` connection string. Otherwise, guide the user to create a project via the [Neon CLI](https://neon.com/docs/cli/install.md) or the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=skill&ref=pglite).
+### Handoff to Neon tooling
+
+- **Already available:** If the **Neon MCP Server** or the `neon` / `neon-postgres` skills are already installed in this environment, use them to create or link a project and retrieve `DATABASE_URL`.
+- **Not yet installed:** Ask the user before running setup, then use the path that fits their workflow (see [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md)):
+  - **All-in-one (recommended):** `npx neon@latest init` — installs the Neon plugin (`neon` + `neon-postgres` skills and the [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md)), links or creates a project, and pulls `DATABASE_URL` into `.env` (pass `--claimable` to provision a project without signing up first).
+  - **Skills only (`neon` + `neon-postgres`):** `npx neon@latest skills -s neon -s neon-postgres -y` (or `npx skills add neondatabase/agent-skills -s neon -s neon-postgres -y`).
+  - **MCP Server only:** `npx neon@latest mcp` (configures `https://mcp.neon.tech/mcp` with OAuth or an API key).
+- **Manual fallback:** Create a project with the [Neon CLI](https://neon.com/docs/cli/install.md) (`npm i -g neon@latest`) or in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=skill&ref=pglite).

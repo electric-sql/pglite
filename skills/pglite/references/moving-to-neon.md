@@ -30,11 +30,22 @@ Passing `--no-owner` and `--no-privileges` omits `ALTER ... OWNER TO postgres` s
 
 ## 2. Provision a Neon Project and Get a Direct Connection String
 
-Choose whichever option matches the current environment:
+Choose whichever option matches the current environment (check with the user before running interactive setup commands):
 
-1. **Neon MCP Server / `neon-postgres` skill (fastest when connected):** If the Neon MCP Server or the `neon` / `neon-postgres` skill is available, use it to create a project and obtain its connection string.
-2. **Neon CLI:** Install the [Neon CLI](https://neon.com/docs/cli/install.md) and run `neon init` or `neon projects create`, then fetch the connection string with `neon connection-string`.
-3. **Neon Console:** Create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=skill&ref=pglite) and copy the connection string from the project dashboard.
+1. **Neon MCP Server / `neon-postgres` skill (if already available):** Use the Neon MCP tools or `neon` / `neon-postgres` skills to create or link a project and retrieve the direct connection string.
+2. **All-in-one agent setup (`neon init`, recommended when not yet set up):** Run `npx neon@latest init` ([`neon init` reference](https://neon.com/docs/cli/init.md)). It installs the Neon plugin (which bundles the `neon` and `neon-postgres` skills plus the [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md)), links or creates a project, and writes `DATABASE_URL` into `.env`. Pass `--claimable` if the user wants a [Claimable Neon](https://neon.com/docs/reference/claimable-neon.md) database without signing up first.
+   - To install **only the skills** (`neon` + `neon-postgres`, since `neon-postgres` builds on `neon`):
+     ```bash
+     npx neon@latest skills -s neon -s neon-postgres -y
+     # or without the Neon CLI:
+     npx skills add neondatabase/agent-skills -s neon -s neon-postgres -y
+     ```
+   - To install **only the Neon MCP Server** (`https://mcp.neon.tech/mcp`):
+     ```bash
+     npx neon@latest mcp
+     ```
+3. **Neon CLI only:** Install the [Neon CLI](https://neon.com/docs/cli/install.md) (`npm i -g neon@latest`), authenticate with `neon login`, create a project with `neon projects create`, and fetch the direct connection string with [`neon connection-string`](https://neon.com/docs/cli/connection-string.md) (use `neon connection-string --pooled` for application runtime traffic).
+4. **Neon Console:** Create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=skill&ref=pglite) and copy the connection string from the project dashboard.
 
 Use a **direct** (non-pooled) connection string for `psql` restores and schema migrations. Use the **pooled** (`-pooler`) connection string for application runtime traffic. See [Connection pooling](https://neon.com/docs/connect/connection-pooling.md).
 
@@ -101,5 +112,7 @@ In local dev and unit tests, PGlite gives each run a clean, disposable database.
 ## Further Resources
 
 - [Neon docs index for agents (`llms.txt`)](https://neon.com/docs/llms.txt)
-- [Neon Agent Skills and MCP](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=skill)
+- [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md)
+- [Neon Agent Skills](https://neon.com/docs/ai/agent-skills?utm_source=pglite&utm_medium=skill)
+- [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md)
 - [PGlite `pgDump` docs](https://pglite.dev/docs/pglite-tools)
