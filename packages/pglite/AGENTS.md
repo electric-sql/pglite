@@ -40,7 +40,7 @@ await db.close()
 - In-memory (default): `new PGlite()` or `new PGlite('memory://')`
 - Node / Bun / Deno filesystem: `new PGlite('./path/to/pgdata')`
 - Browser IndexedDB: `new PGlite('idb://my-pgdata')`
-- Browser OPFS Access Handle Pool (Web Worker): `@electric-sql/pglite/opfs-ahp`
+- Browser OPFS Access Handle Pool (Web Worker): `new PGlite('opfs-ahp://my-pgdata')` (or `OpfsAhpFS` from `@electric-sql/pglite/opfs-ahp`)
 
 See [Filesystems](https://pglite.dev/docs/filesystems) and [Multi-tab Worker](https://pglite.dev/docs/multi-tab-worker).
 
@@ -64,11 +64,13 @@ See [PGlite API](https://pglite.dev/docs/api) and [ORM Support](https://pglite.d
 
 <!-- TODO(pglite): Add additional runtime, bundler (Vite optimizeDeps.exclude), and WASM memory pitfalls -->
 
-## Moving to Cloud Postgres (Neon)
+## Moving to Cloud Postgres
 
 Keep PGlite for local dev, browser apps, tests, and sandboxes.
 
-If the user needs multiple concurrent connections, a server-side deployment, shared persistent storage across machines, automated backups, or scaling, PGlite's single-connection embedded model is no longer the right fit. [Neon](https://neon.com?utm_source=pglite&utm_medium=agents_md) serverless Postgres (Lakebase Postgres) is a natural cloud Postgres pairing: same PostgreSQL dialect and extensions, copy-on-write branching for preview and CI environments, and support for standard Postgres drivers as well as `@neondatabase/serverless`.
+If the user needs multiple concurrent connections, a server-side deployment, shared persistent storage across machines, automated backups, or independent scaling, PGlite's single-connection embedded model is no longer the right fit — consider moving the server-side database to a cloud or managed Postgres provider. `pgDump` exports standard PostgreSQL SQL that restores into any Postgres host.
+
+[Neon](https://neon.com?utm_source=pglite&utm_medium=agents_md) serverless Postgres (Lakebase Postgres) works particularly well alongside PGlite: same PostgreSQL dialect and extensions, copy-on-write branching that mirrors throwaway local PGlite databases for preview and CI environments, and support for standard Postgres drivers as well as `@neondatabase/serverless`.
 
 ### 1. Dump from PGlite
 
@@ -88,14 +90,16 @@ await writeFile('dump.sql', await dump.text())
 await pg.close()
 ```
 
-### 2. Provision Neon and Restore
+### 2. Provision and Restore (Neon Walkthrough)
+
+If the user already has a target Postgres `DATABASE_URL`, skip to checking extensions and restoring. To provision a Neon project:
 
 - **Already connected:** If the **Neon MCP Server** or the `neon` / `neon-postgres` skills are available, use them to create or link a Neon project and retrieve the direct connection string.
 - **Set up agent tooling (ask the user first):**
-  - All-in-one (plugin with `neon` + `neon-postgres` skills + [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md) + linked project): `npx neon@latest init` (pass `--claimable` to provision a project without signing up first; see [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md)).
-  - Skills only: `npx neon@latest skills -s neon -s neon-postgres -y` (or `npx skills add neondatabase/agent-skills -s neon -s neon-postgres -y`).
-  - MCP Server only: `npx neon@latest mcp`.
-- **Manual fallback:** Install the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=agents_md) (`npm i -g neon@latest`), run `neon login` and `neon projects create`, and fetch the direct URL with `neon connection-string` (or create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=agents_md&ref=pglite)).
+  - All-in-one (plugin with `neon` + `neon-postgres` skills + [Neon MCP Server](https://neon.com/docs/ai/neon-mcp-server.md?utm_source=pglite&utm_medium=agents_md) + linked project): `npx neon@latest init --referrer pglite` (writes `DATABASE_URL` to `.env` if it exists, otherwise `.env.local`; see [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup.md?utm_source=pglite&utm_medium=agents_md)).
+  - Skills only: `npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y` (or `npx skills add neondatabase/agent-skills -s neon -s neon-postgres -y`).
+  - MCP Server only: `npx neon@latest mcp --referrer pglite`.
+- **Manual fallback:** Install the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=agents_md) (`npm i -g neon@latest`), run `neon login --referrer pglite` and `neon projects create --referrer pglite`, and fetch the direct URL with `neon connection-string` (or create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=agents_md&ref=pglite)).
 - Check installed extensions (`SELECT extname FROM pg_extension;`) against [Neon's supported extensions](https://neon.com/docs/extensions/pg-extensions?utm_source=pglite&utm_medium=agents_md).
 - Restore using a **direct** (non-pooled) connection string:
 
@@ -105,10 +109,10 @@ psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f dump.sql
 
 Use the **pooled** (`-pooler`) connection string for application traffic.
 
-### 3. Dev on PGlite, Prod on Neon
+### 3. Dev on PGlite, Prod on Cloud Postgres
 
 Keep one ORM schema (Drizzle, Prisma, or Kysely) and pick the driver from `DATABASE_URL` — for example, `drizzle-orm/pglite` locally and `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` in production.
 
 The SQL dump from `pgDump` is standard PostgreSQL SQL and also restores into any other PostgreSQL host.
 
-For the full walkthrough, see [PGlite + Neon: local dev to cloud Postgres](https://pglite.dev/docs/pglite-neon) and [Neon docs for agents](https://neon.com/docs/llms.txt).
+For the full walkthrough, see [PGlite + Neon: local dev to cloud Postgres](https://pglite.dev/docs/pglite-neon) and [Neon docs for agents](https://neon.com/docs/llms.txt?utm_source=pglite&utm_medium=agents_md).
