@@ -1,7 +1,7 @@
 # Upgrading between minor versions
 
 ::: tip Moving to a server or cloud Postgres?
-This page covers upgrading between minor versions of PGlite. Looking to move from PGlite to a server or cloud Postgres? See [PGlite + Neon: local dev to cloud Postgres](./pglite-neon.md).
+This page covers upgrading between minor versions of PGlite. Looking to move from PGlite to a server or cloud Postgres? See [Moving from PGlite to cloud Postgres](./moving-to-cloud-postgres.md).
 :::
 
 Unlike patch version, minor version upgrades might introduce breaking changes. Here is how you can upgrade.

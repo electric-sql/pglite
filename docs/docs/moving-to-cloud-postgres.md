@@ -1,8 +1,8 @@
-# PGlite + Neon: local dev to cloud Postgres
+# Moving from PGlite to cloud Postgres
 
 PGlite gives you a full PostgreSQL database in WebAssembly with no background daemon or external dependencies. Because it speaks standard Postgres SQL, you can develop and test locally on PGlite and move to a cloud or managed Postgres provider when your application needs multiple concurrent connections, a server-side deployment, shared storage, or scaling.
 
-[Neon](https://neon.com?utm_source=pglite&utm_medium=docs_pglite_neon) serverless Postgres works particularly well alongside PGlite: it runs standard Postgres, offers copy-on-write branching that mirrors throwaway local PGlite databases, supports the same ORMs and SQL schemas, and is maintained by the same team (part of Databricks).
+[Neon](https://neon.com?utm_source=pglite&utm_medium=docs_cloud_postgres) serverless Postgres works particularly well alongside PGlite: it runs standard Postgres, offers copy-on-write branching that mirrors throwaway local PGlite databases, supports the same ORMs and SQL schemas, and is maintained by the same team (part of Databricks).
 
 ## When to stay on PGlite and when to move
 
@@ -22,20 +22,20 @@ PGlite gives you a full PostgreSQL database in WebAssembly with no background da
 
 ## Fastest path: let your coding agent do it
 
-If you use a coding agent (Claude Code, Cursor, Codex, etc.), install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) and set up Neon's agent tooling (skills and the [Neon MCP server](https://neon.com/docs/ai/neon-mcp-server?utm_source=pglite&utm_medium=docs_pglite_neon)):
+If you use a coding agent (Claude Code, Cursor, Codex, etc.), install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) and set up Neon's agent tooling (skills and the [Neon MCP server](https://neon.com/docs/ai/neon-mcp-server?utm_source=pglite&utm_medium=docs_cloud_postgres)):
 
 ```bash
 npx skills add electric-sql/pglite
 npx neon@latest init --referrer pglite
 ```
 
-`npx neon@latest init --referrer pglite` installs the Neon plugin (`neon` + `neon-postgres` skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, and pulls `DATABASE_URL` into `.env` (or `.env.local` if `.env` does not exist). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_pglite_neon) for skills-only (`npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y`) or MCP-only (`npx neon@latest mcp --referrer pglite`) setup.
+`npx neon@latest init --referrer pglite` installs the Neon plugin (`neon` + `neon-postgres` skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, and pulls `DATABASE_URL` into `.env` (or `.env.local` if `.env` does not exist). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_cloud_postgres) for skills-only (`npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y`) or MCP-only (`npx neon@latest mcp --referrer pglite`) setup.
 
 Then prompt your agent with something like:
 
 > "Move my PGlite database in `./pgdata` to Neon and configure Drizzle to use PGlite locally and Neon in production."
 
-## Manual path with Neon
+## Manual path (Neon walkthrough)
 
 ### 1. Dump your PGlite database
 
@@ -63,7 +63,7 @@ Passing `--no-owner` and `--no-privileges` avoids role-ownership statements for 
 
 ### 2. Create a Neon project and check extensions
 
-Create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=docs_pglite_neon&ref=pglite), via the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=docs_pglite_neon), or through the Neon MCP server, and copy the **direct** (non-pooled) connection string.
+Create a project in the [Neon Console](https://neon.com/signup?utm_source=pglite&utm_medium=docs_cloud_postgres&ref=pglite), via the [Neon CLI](https://neon.com/docs/cli/install?utm_source=pglite&utm_medium=docs_cloud_postgres), or through the Neon MCP server, and copy the **direct** (non-pooled) connection string.
 
 If your PGlite database uses extensions, verify which ones are enabled before restoring:
 
@@ -71,7 +71,7 @@ If your PGlite database uses extensions, verify which ones are enabled before re
 SELECT extname, extversion FROM pg_extension;
 ```
 
-Check that each extension is available on your target host (see [Neon's supported Postgres extensions](https://neon.com/docs/extensions/pg-extensions?utm_source=pglite&utm_medium=docs_pglite_neon)).
+Check that each extension is available on your target host (see [Neon's supported Postgres extensions](https://neon.com/docs/extensions/pg-extensions?utm_source=pglite&utm_medium=docs_cloud_postgres)).
 
 ### 3. Restore the dump
 
@@ -83,7 +83,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f dump.sql
 
 For application runtime traffic, switch to the pooled (`-pooler`) connection string; keep the direct connection string for `psql` restores and schema migrations.
 
-## Dev on PGlite, prod on Neon
+## Dev on PGlite, prod on cloud Postgres
 
 You do not need to replace PGlite locally when deploying to cloud Postgres. With an ORM or query builder (see [ORM and Query Builder Support](./orm-support.md)), you can keep one schema and choose the driver based on `DATABASE_URL`.
 
@@ -107,11 +107,11 @@ export function createDb() {
 }
 ```
 
-See the [Neon Drizzle guide](https://neon.com/docs/guides/drizzle?utm_source=pglite&utm_medium=docs_pglite_neon) and [Neon connection methods](https://neon.com/docs/connect/choose-connection?utm_source=pglite&utm_medium=docs_pglite_neon) for choosing between `@neondatabase/serverless` and `node-postgres` (`pg`). The same local/cloud split works with Prisma (`prisma dev` locally, `DATABASE_URL` in production), Kysely (`PGliteDialect` locally, `PostgresDialect` in production), and `node-postgres` (`createPgConfig()` from `@electric-sql/pglite/node-postgres`).
+See the [Neon Drizzle guide](https://neon.com/docs/guides/drizzle?utm_source=pglite&utm_medium=docs_cloud_postgres) and [Neon connection methods](https://neon.com/docs/connect/choose-connection?utm_source=pglite&utm_medium=docs_cloud_postgres) for choosing between `@neondatabase/serverless` and `node-postgres` (`pg`). The same local/cloud split works with Prisma (`prisma dev` locally, `DATABASE_URL` in production), Kysely (`PGliteDialect` locally, `PostgresDialect` in production), and `node-postgres` (`createPgConfig()` from `@electric-sql/pglite/node-postgres`).
 
 ## Cloud branching for PRs and previews
 
-Locally, PGlite makes it cheap to spin up throwaway Postgres instances for experiments and tests. In CI and preview deployments, [Neon branching](https://neon.com/docs/introduction/branching?utm_source=pglite&utm_medium=docs_pglite_neon) brings the same model to cloud Postgres: instant copy-on-write branches per pull request or preview environment, isolated from production data.
+Locally, PGlite makes it cheap to spin up throwaway Postgres instances for experiments and tests. In CI and preview deployments, [Neon branching](https://neon.com/docs/introduction/branching?utm_source=pglite&utm_medium=docs_cloud_postgres) brings the same model to cloud Postgres: instant copy-on-write branches per pull request or preview environment, isolated from production data.
 
 ## Using other Postgres hosts
 

@@ -149,4 +149,4 @@ const ret = await db.query(
 
 - We have a [page of examples](../examples.md) that you can open to test out PGlite in the browser.
 
-- When you are ready to move a local PGlite database to cloud Postgres (or pair PGlite locally with cloud Postgres in production), see [PGlite + Neon: local dev to cloud Postgres](./pglite-neon.md).
+- When you are ready to move a local PGlite database to cloud Postgres (or pair PGlite locally with cloud Postgres in production), see [Moving from PGlite to cloud Postgres](./moving-to-cloud-postgres.md).
