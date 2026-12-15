@@ -29,7 +29,7 @@ npx skills add electric-sql/pglite
 npx neon@latest init --referrer pglite
 ```
 
-`npx neon@latest init --referrer pglite` installs the Neon plugin (`neon` + `neon-postgres` skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, and pulls `DATABASE_URL` into `.env` (or `.env.local` if `.env` does not exist). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_cloud_postgres) for skills-only (`npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y`) or MCP-only (`npx neon@latest mcp --referrer pglite`) setup.
+`npx neon@latest init --referrer pglite` installs the Neon plugin (agent skills and the Neon MCP server) for your detected coding agent, links or creates a Neon project, writes `neon.ts` (unless `--no-config` is passed), and pulls `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) into `.env` (or `.env.local` if `.env` does not exist — make sure the file is git-ignored). See [Set up your AI agent for Neon](https://neon.com/docs/ai/agent-setup?utm_source=pglite&utm_medium=docs_cloud_postgres) for skills-only (`npx neon@latest skills -s neon -s neon-postgres --referrer pglite -y`) or MCP-only (`npx neon@latest mcp --referrer pglite`) setup.
 
 Then prompt your agent with something like:
 
@@ -75,19 +75,19 @@ Check that each extension is available on your target host (see [Neon's supporte
 
 ### 3. Restore the dump
 
-Restore `dump.sql` into Neon with `psql`:
+Restore `dump.sql` into Neon using the **direct** (non-pooled) connection string (`DATABASE_URL_UNPOOLED` if pulled by `neon init`):
 
 ```sh
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f dump.sql
+psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f dump.sql
 ```
 
-For application runtime traffic, switch to the pooled (`-pooler`) connection string; keep the direct connection string for `psql` restores and schema migrations.
+For application runtime traffic, use the pooled (`-pooler`) `DATABASE_URL` connection string; keep the direct connection string for `psql` restores and schema migrations.
 
 ## Dev on PGlite, prod on cloud Postgres
 
-You do not need to replace PGlite locally when deploying to cloud Postgres. With an ORM or query builder (see [ORM and Query Builder Support](./orm-support.md)), you can keep one schema and choose the driver based on `DATABASE_URL`.
+You do not need to replace PGlite locally when deploying to cloud Postgres. With an ORM or query builder (see [ORM and Query Builder Support](./orm-support.md)), you can keep one schema and choose the driver based on `DATABASE_URL` (load `.env` / `.env.local` via `node --env-file=.env` or `dotenv` when running outside a framework that loads env files automatically).
 
-For example, with Drizzle ORM (`drizzle-orm/pglite` locally and `drizzle-orm/neon-http` or `drizzle-orm/node-postgres` in production):
+For example, with Drizzle ORM (`drizzle-orm/pglite` locally and `drizzle-orm/neon-http` in serverless/edge production):
 
 ```ts
 import { PGlite } from '@electric-sql/pglite'
@@ -102,12 +102,18 @@ export function createDb() {
     return drizzleNeon({ client: sql, schema })
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL is required in production')
+  }
+
   const client = new PGlite('./pgdata')
   return drizzlePglite({ client, schema })
 }
 ```
 
-See the [Neon Drizzle guide](https://neon.com/docs/guides/drizzle?utm_source=pglite&utm_medium=docs_cloud_postgres) and [Neon connection methods](https://neon.com/docs/connect/choose-connection?utm_source=pglite&utm_medium=docs_cloud_postgres) for choosing between `@neondatabase/serverless` and `node-postgres` (`pg`). The same local/cloud split works with Prisma (`prisma dev` locally, `DATABASE_URL` in production), Kysely (`PGliteDialect` locally, `PostgresDialect` in production), and `node-postgres` (`createPgConfig()` from `@electric-sql/pglite/node-postgres`).
+Note that `drizzle-orm/neon-http` sends one-shot queries over HTTP and does not support interactive `db.transaction()` calls (unlike PGlite). If your application relies on interactive transactions, use `drizzle-orm/node-postgres` (`pg`) on Node servers or `drizzle-orm/neon-serverless` (WebSockets) in serverless/edge runtimes.
+
+See the [Neon Drizzle guide](https://neon.com/docs/guides/drizzle?utm_source=pglite&utm_medium=docs_cloud_postgres) and [Neon connection methods](https://neon.com/docs/connect/choose-connection?utm_source=pglite&utm_medium=docs_cloud_postgres) for choosing between `@neondatabase/serverless` and `node-postgres` (`pg`). The same local/cloud split works with Prisma (`prisma dev` locally, `DATABASE_URL` in production), Kysely (`>= 0.29`, `PGliteDialect` locally and `PostgresDialect` in production), and `node-postgres` (`createPgConfig()` from `@electric-sql/pglite/node-postgres`).
 
 ## Cloud branching for PRs and previews
 
