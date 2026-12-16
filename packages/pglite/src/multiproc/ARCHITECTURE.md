@@ -18,9 +18,10 @@ parallel query and logical replication.
   signals, pipes, sockets, semaphores and shared memory.
 
 It works today on Node.js 24+ with the database in a directory on disk. It
-passes 227 of 230 Postgres regression tests. With one client it typically runs
-at 44–75% of native speed, with 16 clients at 16–20%. It is not ready for
-release: the most important gaps are a missing guard against opening the same
+passes 227 of 230 Postgres regression tests. With one client over TCP it is about
+as fast as classic PGlite, at 47–75% of native speed. With several clients it is
+up to 3.8× as fast as classic, but reaches only 17–21% of native with 16. It is
+not ready for release: the most important gaps are a missing guard against opening the same
 database twice and an unverified memory-ordering risk on ARM (see
 [What is left to do](#what-is-left-to-do)).
 
@@ -199,99 +200,182 @@ directory that all processes mount.
 
 They are defaults: `startParams`, or `--set` on the command line, override them.
 
-## Benchmarks against native
+## Benchmarks: native, classic and multi-instance PGlite
 
-Measured on 2026-12-14 and 15 with `pgbench` over local TCP against the official
-`postgres:18.7` image. The machine has 8 CPUs (Intel Core Ultra 9 285), 31 GiB
-of RAM and Node.js 24.24.0. Data: 1,000,000 accounts (scale 10). Settings were
-the same on both sides, with `shared_buffers=64MB` and `fsync=off`. Figures are
-medians of 3 runs of 15 seconds (10 seconds for parallel query).
+"Classic PGlite" is the released kind: single-user mode, one backend on the
+calling thread, no parallel workers.
 
-The complete set, including two other PGlite implementations, is in
-[`BENCHMARK.md`](../../../pglite-socket-multi/BENCHMARK.md).
+Measured on 2026-12-16, all three on the same machine with the same settings,
+among them `shared_buffers=64MB`, `fsync=off` and the `C` collation. Figures are
+medians of 3 rounds, each on a new database.
 
-### Queries and transactions
+- **Machine:** 8 CPUs (Intel Core Ultra 9 285), 31 GiB of RAM, Node.js 24.
+- **Native:** the official `postgres:18.7` Docker image.
+- **Classic PGlite:** 0.5.3, the local build of 2026-12-14, behind
+  `pglite-socket` for the TCP tests.
+- **Multi-instance PGlite:** a new build of the commits named at the top, behind
+  `pglite-socket-multi` for the TCP tests.
 
-Parallel query off. Transactions per second, higher is better.
+Percentages are shares of native. The last column divides multi-instance by
+classic: above 1× multi-instance is faster.
 
-| Scenario                            | Clients |  Native | Multi-instance PGlite | Share of native |
-| ----------------------------------- | ------: | ------: | --------------------: | --------------: |
-| `SELECT 1`                          |       1 |  37,325 |                17,942 |             48% |
-| `SELECT 1`                          |       8 | 280,534 |                45,375 |             16% |
-| Select by primary key               |       1 |  27,416 |                12,008 |             44% |
-| Select by primary key               |       4 |  95,299 |                36,939 |             39% |
-| Select by primary key               |       8 | 178,825 |                43,945 |             25% |
-| Select by primary key               |      16 | 304,189 |                48,728 |             16% |
-| Return 10,000 rows                  |       1 |     485 |                   362 |             75% |
-| Return 10,000 rows                  |       4 |   1,666 |                   958 |             58% |
-| Aggregate over 1M rows              |       1 |    16.8 |                  8.96 |             53% |
-| Aggregate over 1M rows              |       4 |    56.8 |                  22.5 |             40% |
-| Join + sort                         |       1 |     114 |                  64.5 |             57% |
-| Join + sort                         |       4 |     418 |                   225 |             54% |
-| JSONB                               |       4 |     946 |                   633 |             67% |
-| TPC-B (read-write)                  |       1 |   4,198 |                 1,846 |             44% |
-| TPC-B (read-write)                  |       4 |  14,394 |                 4,777 |             33% |
-| TPC-B (read-write)                  |       8 |  23,237 |                 5,708 |             25% |
-| TPC-B (read-write)                  |      16 |  31,255 |                 6,258 |             20% |
-| 1,000-row insert                    |       1 |   1,005 |                   637 |             63% |
-| 1,000-row insert                    |       4 |   1,167 |                   308 |             26% |
-| New connection for each transaction |       1 |     448 |                  18.6 |              4% |
-| New connection for each transaction |       4 |   1,852 |                  66.3 |              4% |
+### Clients over TCP
 
-| Resource                   |  Native | Multi-instance PGlite |
-| -------------------------- | ------: | --------------------: |
-| Memory after start         |  19 MiB |               740 MiB |
-| Memory after the whole run | 369 MiB |             1,281 MiB |
+`pgbench`, 1,000,000 accounts, 15 seconds per test, parallel query off.
+Transactions per second, higher is better.
+
+| Scenario                            | Clients |  Native | Classic PGlite | Multi-instance PGlite | Multi vs classic |
+| ----------------------------------- | ------: | ------: | -------------: | --------------------: | ---------------: |
+| `SELECT 1`                          |       1 |  36,813 |   22,670 (62%) |          18,167 (49%) |            0.80× |
+| `SELECT 1`                          |       8 | 274,909 |   63,339 (23%) |          54,219 (20%) |            0.86× |
+| Select by primary key               |       1 |  23,641 |   14,938 (63%) |          12,237 (52%) |            0.82× |
+| Select by primary key               |       4 |  93,560 |   25,052 (27%) |          33,755 (36%) |            1.35× |
+| Select by primary key               |       8 | 182,077 |   25,726 (14%) |          42,382 (23%) |            1.65× |
+| Select by primary key               |      16 | 291,132 |    26,299 (9%) |          49,138 (17%) |            1.87× |
+| Return 10,000 rows                  |       1 |     482 |      303 (63%) |             359 (75%) |            1.18× |
+| Return 10,000 rows                  |       4 |   1,631 |      321 (20%) |           1,199 (74%) |            3.74× |
+| Aggregate over 1M rows              |       1 |    16.9 |     8.58 (51%) |            8.98 (53%) |            1.05× |
+| Aggregate over 1M rows              |       4 |    53.6 |     8.78 (16%) |            31.3 (58%) |            3.57× |
+| Join + sort                         |       1 |     114 |     65.7 (58%) |            63.9 (56%) |            0.97× |
+| Join + sort                         |       4 |     416 |     67.0 (16%) |             248 (60%) |            3.70× |
+| JSONB                               |       1 |     243 |      165 (68%) |             157 (65%) |            0.95× |
+| JSONB                               |       4 |     957 |      169 (18%) |             637 (67%) |            3.77× |
+| TPC-B (read-write)                  |       1 |   4,038 |    2,193 (54%) |           1,913 (47%) |            0.87× |
+| TPC-B (read-write)                  |       4 |  14,477 |    1,775 (12%) |           5,554 (38%) |            3.13× |
+| TPC-B (read-write)                  |       8 |  23,737 |     1,792 (8%) |           6,198 (26%) |            3.46× |
+| TPC-B (read-write)                  |      16 |  30,977 |     1,912 (6%) |           6,471 (21%) |            3.39× |
+| 1,000-row insert                    |       1 |   1,018 |      615 (60%) |             642 (63%) |            1.04× |
+| 1,000-row insert                    |       4 |     976 |      683 (70%) |             862 (88%) |            1.26× |
+| New connection for each transaction |       1 |     479 |              — |             19.7 (4%) |                — |
+
+Classic PGlite was not tested with a new connection for each transaction,
+because its clients all share one backend.
+
+### Inside one Node.js program
+
+This is how classic PGlite is normally used: the program calls `db.query()`, one
+query at a time, with no TCP in between. Native was called with the `pg` client
+over TCP. Queries per second, higher is better.
+
+| Scenario               | Native | Classic PGlite | Multi-instance PGlite | Multi vs classic |
+| ---------------------- | -----: | -------------: | --------------------: | ---------------: |
+| `SELECT 1`             | 30,768 |   11,967 (39%) |           4,860 (16%) |            0.41× |
+| Select by primary key  | 18,731 |    8,278 (44%) |           3,886 (21%) |            0.47× |
+| Update by primary key  | 16,656 |    7,566 (45%) |           3,812 (23%) |            0.50× |
+| Insert one row         | 22,621 |   10,622 (47%) |           4,577 (20%) |            0.43× |
+| Return 10,000 rows     |    364 |      30.1 (8%) |            37.4 (10%) |            1.24× |
+| Aggregate over 1M rows |   15.2 |     8.72 (57%) |            8.66 (57%) |            0.99× |
+
+### Short queries while another client is busy
+
+Four clients select by primary key over TCP while a fifth one does something
+else. Time per select, lower is better.
+
+| Other client                    |        | Native | Classic PGlite | Multi-instance PGlite |
+| ------------------------------- | ------ | -----: | -------------: | --------------------: |
+| None                            | median | 0.3 ms |         0.5 ms |                0.5 ms |
+|                                 | p99    | 0.7 ms |         0.9 ms |                1.1 ms |
+| Repeats a query of about 0.6 s  | median | 0.2 ms |         639 ms |                0.5 ms |
+|                                 | p99    | 0.5 ms |         656 ms |                1.1 ms |
+| Keeps transactions open for 1 s | median | 0.3 ms |         0.7 ms |                0.6 ms |
+|                                 | p99    | 0.6 ms |       1,025 ms |                1.1 ms |
 
 ### Parallel query
 
-One client. Queries per second, and in brackets the speed-up over 0 workers.
+One client over TCP, 10 seconds per test. Queries per second. In square brackets
+the speed-up over 0 workers. Classic PGlite has no workers, so the last column
+always compares with its only result.
 
-| Scenario                       | Workers |       Native | Multi-instance PGlite | Share of native |
-| ------------------------------ | ------: | -----------: | --------------------: | --------------: |
-| CPU-heavy aggregate            |       0 |         1.72 |                  1.59 |             92% |
-| CPU-heavy aggregate            |       4 | 7.94 (4.60×) |          5.30 (3.34×) |             67% |
-| Hash join, 1M rows             |       0 |         4.74 |                  3.13 |             66% |
-| Hash join, 1M rows             |       4 | 13.1 (2.75×) |          8.34 (2.66×) |             64% |
-| Plain aggregate, 1M rows       |       0 |         17.7 |                  8.77 |             49% |
-| Plain aggregate, 1M rows       |       4 | 54.0 (3.05×) |          13.1 (1.49×) |             24% |
-| Index range scan, 500,000 rows |       0 |         24.9 |                  14.8 |             60% |
-| Index range scan, 500,000 rows |       4 | 57.3 (2.31×) |          14.3 (0.97×) |             25% |
-| Bitmap scan, 50,000 rows       |       0 |         21.5 |                  13.2 |             61% |
-| Bitmap scan, 50,000 rows       |       4 | 44.0 (2.04×) |          13.8 (1.04×) |             31% |
-| 500,000 rows through Gather    |       0 |         22.7 |                  11.5 |             51% |
-| 500,000 rows through Gather    |       4 | 31.5 (1.39×) |          10.3 (0.89×) |             33% |
+| Scenario                       | Workers |       Native | Classic PGlite | Multi-instance PGlite | Multi vs classic |
+| ------------------------------ | ------: | -----------: | -------------: | --------------------: | ---------------: |
+| CPU-heavy aggregate            |       0 |         1.73 |     1.57 (91%) |            1.58 (92%) |            1.00× |
+| CPU-heavy aggregate            |       2 | 4.86 [2.82×] |              — |    3.82 [2.42×] (79%) |            2.43× |
+| CPU-heavy aggregate            |       4 |  7.9 [4.58×] |              — |    5.29 [3.35×] (67%) |            3.36× |
+| Sort, 1M rows                  |       0 |         1.62 |      1.6 (99%) |           1.62 (100%) |            1.01× |
+| Sort, 1M rows                  |       2 | 3.64 [2.24×] |              — |    2.75 [1.70×] (76%) |            1.72× |
+| Sort, 1M rows                  |       4 | 4.71 [2.91×] |              — |    3.43 [2.11×] (73%) |            2.14× |
+| `CREATE INDEX`, 1M rows        |       0 |         1.51 |     1.48 (98%) |            1.46 (97%) |            0.99× |
+| `CREATE INDEX`, 1M rows        |       2 | 3.11 [2.06×] |              — |    2.43 [1.66×] (78%) |            1.64× |
+| `CREATE INDEX`, 1M rows        |       4 | 3.93 [2.60×] |              — |    2.71 [1.85×] (69%) |            1.83× |
+| Hash join, 1M rows             |       0 |         4.75 |     3.07 (65%) |            3.04 (64%) |            0.99× |
+| Hash join, 1M rows             |       2 | 10.3 [2.17×] |              — |    5.99 [1.97×] (58%) |            1.95× |
+| Hash join, 1M rows             |       4 | 12.8 [2.69×] |              — |     8.4 [2.77×] (66%) |            2.73× |
+| Plain aggregate, 1M rows       |       0 |         15.8 |     8.84 (56%) |            8.71 (55%) |            0.99× |
+| Plain aggregate, 1M rows       |       2 | 36.3 [2.31×] |              — |    12.9 [1.48×] (35%) |            1.46× |
+| Plain aggregate, 1M rows       |       4 | 52.1 [3.30×] |              — |    13.3 [1.53×] (26%) |            1.51× |
+| Index range scan, 500,000 rows |       0 |         22.4 |     14.2 (63%) |            14.1 (63%) |            1.00× |
+| Index range scan, 500,000 rows |       2 | 59.4 [2.65×] |              — |    16.4 [1.16×] (28%) |            1.16× |
+| Index range scan, 500,000 rows |       4 | 74.2 [3.32×] |              — |    15.1 [1.07×] (20%) |            1.07× |
+| Bitmap scan, 50,000 rows       |       0 |         21.0 |     12.8 (61%) |            13.2 (63%) |            1.03× |
+| Bitmap scan, 50,000 rows       |       2 | 37.1 [1.77×] |              — |    14.8 [1.12×] (40%) |            1.16× |
+| Bitmap scan, 50,000 rows       |       4 | 44.1 [2.10×] |              — |    14.0 [1.06×] (32%) |            1.10× |
+| 500,000 rows through Gather    |       0 |         19.1 |     11.1 (58%) |            10.8 (57%) |            0.97× |
+| 500,000 rows through Gather    |       2 | 28.3 [1.48×] |              — |    10.9 [1.01×] (38%) |            0.98× |
+| 500,000 rows through Gather    |       4 | 31.9 [1.67×] |              — |    10.4 [0.97×] (33%) |            0.94× |
+
+### Memory and start
+
+|                                                 |       Native | Classic PGlite | Multi-instance PGlite |
+| ----------------------------------------------- | -----------: | -------------: | --------------------: |
+| Memory after start, as a server                 |       19 MiB |        447 MiB |               576 MiB |
+| Memory after the whole run                      |      212 MiB |        550 MiB |             1,307 MiB |
+| Open an existing database, first query included | not measured |          64 ms |                188 ms |
+| Open one more session, first query included     | not measured |   not possible |                 53 ms |
 
 ### What the numbers say
 
-- **One client:** 44–75% of native for most work.
-- **Many clients:** throughput flattens early. From 1 to 16 clients, selects by
-  primary key gain 11× on native and 4× here. All client traffic passes through
-  the main thread, which is the likely limit; this was not profiled.
-- **New connections are slow:** about 54 ms each, against 2 ms. Use long-lived
+- **One client over TCP: about the same as classic.** 0.80–0.87× for the
+  shortest transactions, 0.95–1.18× for the rest. Both run at roughly half to
+  three quarters of native speed.
+- **Several clients: multi-instance is clearly ahead.** Classic does not get
+  faster with more clients on most tests, because one backend serves them all.
+  With 4 clients multi-instance reaches 3.1–3.8× classic on TPC-B and heavier
+  reads, and 1.9–3.4× with 16 clients. The exception is `SELECT 1` with 8
+  clients (0.86×).
+- **Nobody waits for somebody else's query.** On classic, a long query or an open
+  transaction stops every other client until it ends: 0.6 s and 1 s here. On
+  multi-instance the others barely notice.
+- **Inside one program, classic is about twice as fast for short queries**
+  (0.08–0.13 ms against 0.19–0.25 ms). A classic call stays on the same thread; a
+  multi-instance call goes to another thread and back.
+- **But classic blocks the program while it works.** During a query of 0.6 s the
+  main thread stood still for all of it. On multi-instance no stall could be
+  told apart from the timer noise of the machine (30–80 ms).
+- **Parallel query helps long queries.** With 4 workers, the queries that take
+  300 ms or more run 1.8–3.4× as fast as on classic. Around 100 ms the gain is
+  1.5× at most, or nothing.
+- **Many clients are still far from native:** 17–21% with 16 clients. All client
+  traffic passes through the main thread, which is the likely limit; this was
+  not profiled.
+- **New connections are slow:** about 51 ms each, against 2 ms. Use long-lived
   connections or a pool.
-- **Parallel query helps long queries only.** At about 300 ms and up it gains
-  2.7–3.3× with 4 workers. At 60–120 ms it gains 1.5× at most, and some queries get slower.
+- **Returning many rows through `db.query()` is slow in both PGlite versions,**
+  about 10% of native. The same 10,000 rows take 3 ms over TCP and 25 ms here, so
+  most of the time is spent outside Postgres. The cause was not profiled.
+
+**In short:** classic suits one program with short queries, quick start and
+less memory. Multi-instance suits several clients, long queries, or a program
+that must stay responsive.
 
 ### How far to trust them
 
-- **Three scenarios are left out of the tables** because they appear to show
-  PGlite beating native: sort (201% without workers), `CREATE INDEX` (204%) and
-  an `md5()` loop (128%). The two databases used different collations (`C` here,
-  `en_US.utf8` in native), and `md5()` itself is faster in this build. With the
-  same collation the sort is a tie (663 ms against 656 ms), and a plain integer
-  sort takes 1.4× as long as native (422 ms against 300 ms).
-- **`md5()` also flatters the CPU-heavy aggregate and the bitmap scan**, which
-  call it for every row.
-- **The first table predates the memory barrier fix**, except "Return 10,000
-  rows", which was measured again after a `TCP_NODELAY` fix and also used a
-  build without the barrier fix. One later round with the barrier fix matched
-  within noise, except at 4 clients: 1,000-row insert reached 825 (against 308)
-  and the aggregate 31.5 (against 22.5). The parallel table includes the fix.
-- **Noise:** client and server shared the 8 CPUs, and the machine had other
-  load. Differences under about 20% mean little.
+- **Classic was not rebuilt.** It is the build of 2026-12-14, not one from the
+  commits named at the top.
+- **`md5()` flatters both PGlite versions.** It is faster in these builds than in
+  the native image, and the CPU-heavy aggregate, the sort, `CREATE INDEX` and the
+  bitmap scan call it for every row. Earlier, a plain integer sort took 1.4× as
+  long on multi-instance as on native (422 ms against 300 ms).
+- **Noise:** client and server shared the 8 CPUs. Differences under about 10%
+  mean little. Memory after start varied most: 422–674 MiB on classic.
+- **Memory is counted differently:** for native it is the Docker figure for the
+  container, for PGlite the resident memory of the Node.js process.
 - **Disk speed is not measured,** because `fsync` was off.
-- **Versions differ slightly:** 18.7 native, 18.3 here.
+- **Versions differ slightly:** 18.7 native, 18.3 for both PGlite versions.
+
+An older comparison with two other multi-connection implementations is in
+[`BENCHMARK.md`](../../../pglite-socket-multi/BENCHMARK.md). Its native database
+used another collation, so its sort and `CREATE INDEX` results do not compare
+with the ones here.
 
 ## Test status
 
@@ -316,9 +400,10 @@ The known failures:
 - **`eval-plan-qual`, `insert-conflict-specconflict`** (isolation): the same
   output lines in a different order. The cause is not known.
 
-**These suites ran before the memory barrier fix and were not repeated since.**
-After the fix, only the parallel queries were checked: the two that used to hang
-completed 80 times out of 80. The regression tests have not been run in parallel
+**Only `test:multi` and `pglite-socket-multi` were repeated after the memory
+barrier fix,** on a new build of the current commits. The other suites ran before
+it. The two parallel queries that used to hang completed 80 times out of 80 with
+the fix. The regression tests have not been run in parallel
 mode, and Postgres' TAP tests were not run.
 
 ## Limitations
@@ -345,7 +430,7 @@ mode, and Postgres' TAP tests were not run.
 - **128 MB per backend, for everything it does.** A query with large `work_mem`
   needs can fail with "out of memory".
 - **Shared memory is limited to 240 MB** by default, `shared_buffers` included.
-- **High memory use:** 740 MiB right after start.
+- **High memory use:** 576 MiB right after start, 1.3 GiB after the benchmark.
 
 ### Platform and interface
 
@@ -390,21 +475,21 @@ mode, and Postgres' TAP tests were not run.
    multi-instance PGlite on the same directory.
 2. **Fix the read and write barriers** the same way as the full one, then test on
    ARM.
-3. **Rebuild from the current commits and repeat every suite,** single-user
-   included. Add regression tests for the parallel hang and the `TCP_NODELAY`
+3. **Repeat the Postgres suites on a build of the current commits,** and the
+   single-user tests. Add regression tests for the parallel hang and the `TCP_NODELAY`
    fix.
 4. **Build and test it in CI.** No workflow does so today.
 5. **Make the socket server wait for slow clients.**
 
 ### Performance
 
-6. **Find out where the 54 ms of connection setup go.** Parallel workers start
+6. **Find out where the 51 ms of connection setup go.** Parallel workers start
    the same way, so this should help short parallel queries too.
 7. **Profile the main thread with many clients.** If it is the limit, let
    workers own their sockets or move the relay to its own thread.
 8. **Reduce memory use at start.**
-9. **Compare with single-user PGlite.** This was part of the plan and has not
-   been measured.
+9. **Speed up short queries and large results in the session API.** Short ones
+   take about twice as long as on classic PGlite; large results are slow in both.
 
 ### Features
 
