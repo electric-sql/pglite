@@ -328,6 +328,20 @@ describe('PGlite on SharedMemFS', () => {
     await pg.close()
   })
 
+  it('only reads links as links', async () => {
+    const pg = await PGlite.create({ fs: new SharedMemFS() })
+    const FS = pg.Module.FS
+    const dir = '/pglite/data'
+    FS.symlink('PG_VERSION', `${dir}/link`)
+    expect(FS.readlink(`${dir}/link`)).toMatch(/PG_VERSION$/)
+    for (const path of [dir, `${dir}/PG_VERSION`]) {
+      expect(() => FS.readlink(path)).toThrow(
+        expect.objectContaining({ errno: 28 }),
+      )
+    }
+    await pg.close()
+  })
+
   it('dumps the database and loads a dump', async () => {
     const pg = await PGlite.create({ fs: new SharedMemFS() })
     await pg.exec('CREATE TABLE t AS SELECT 42 AS v')

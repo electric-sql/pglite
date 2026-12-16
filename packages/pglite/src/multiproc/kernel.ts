@@ -93,6 +93,19 @@ export const SIGKILL = 9
 export const SIGALRM = 14
 export const SIGTERM = 15
 export const SIGCHLD = 17
+/** The signals a user can send */
+export const SIGNALS = {
+  SIGHUP: 1,
+  SIGINT,
+  SIGQUIT,
+  SIGABRT,
+  SIGKILL,
+  SIGUSR1: 10,
+  SIGUSR2: 12,
+  SIGALRM,
+  SIGTERM,
+  SIGCHLD,
+} as const
 
 /**
  * How the common memory is divided. Sizes are in bytes and multiples of
@@ -189,13 +202,12 @@ export function maxProcesses(layout: MemoryLayout): number {
  * would detach the views every process has on it. Pages that are never
  * touched cost nothing.
  */
-export function createMemory(layout: MemoryLayout): WebAssembly.Memory {
+export function createMemory(options: MemoryOptions): {
+  layout: MemoryLayout
+  memory: WebAssembly.Memory
+} {
+  const { layout, memory } = reserveMemory(options)
   const pages = layout.memorySize / PAGE_SIZE
-  const memory = new WebAssembly.Memory({
-    initial: pages,
-    maximum: pages,
-    shared: true,
-  })
   const k = new Uint32Array(memory.buffer, KERNEL_BASE, 24)
   k[K_MEM_PAGES] = pages
   k[K_SHARED_BASE] = layout.sharedBase
@@ -207,7 +219,27 @@ export function createMemory(layout: MemoryLayout): WebAssembly.Memory {
   )
   k[K_AUX_UNITS] = layout.auxUnits
   k[K_BACKEND_UNITS] = layout.backendUnits
-  return memory
+  return { layout, memory }
+}
+
+/** With no size asked for: as much as can be reserved here, from 1 GB on */
+function reserveMemory(options: MemoryOptions) {
+  for (let memorySize = options.memorySize ?? MAX_MEMORY_SIZE; ; ) {
+    const layout = memoryLayout({ ...options, memorySize })
+    const pages = memorySize / PAGE_SIZE
+    try {
+      const memory = new WebAssembly.Memory({
+        initial: pages,
+        maximum: pages,
+        shared: true,
+      })
+      return { layout, memory }
+    } catch (e) {
+      if (options.memorySize || memorySize <= 1024 * MB) throw e
+      memorySize = Math.floor(memorySize / (1024 * MB)) * 1024 * MB
+      if (memorySize === layout.memorySize) memorySize -= 1024 * MB
+    }
+  }
 }
 
 export class Kernel {
@@ -608,6 +640,11 @@ export class RemotePipe {
   readonly #ringSize: number
   readonly #wakeMask: (index: number) => void
   #released = false
+  #whenReleased!: () => void
+  /** Resolves when the connection is given back to the kernel */
+  readonly released = new Promise<void>((resolve) => {
+    this.#whenReleased = resolve
+  })
   #watching = false
 
   onActivity: (() => void) | undefined
@@ -711,6 +748,7 @@ export class RemotePipe {
     if (this.#released) return true
     if (this.#load(C_CLIENT_CLOSED) !== 1) return false
     this.#released = true
+    this.#whenReleased()
     Atomics.store(this.#i32, this.#c + C_STATE, CONN_FREE)
     // end the watch loop
     Atomics.add(this.#i32, this.#c + C_CLIENT_WAKE, 1)

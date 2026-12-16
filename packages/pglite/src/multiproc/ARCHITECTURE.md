@@ -5,8 +5,8 @@ Status: 2026-12-16, frontend commit `7919cd6`, `postgres-pglite` commit
 
 ## Summary
 
-Multi-instance PGlite runs a real Postgres server inside one Node.js process: a
-postmaster, its background processes and one backend per connection. Sessions
+Multi-instance PGlite runs a real Postgres server inside one Node.js process or
+browser page: a postmaster, its background processes and one backend per connection. Sessions
 run at the same time, with normal Postgres transactions, locks, notifications,
 parallel query and logical replication.
 
@@ -17,7 +17,8 @@ parallel query and logical replication.
 - **The operating system is emulated in C, inside that memory**: processes,
   signals, pipes, sockets, semaphores and shared memory.
 
-It works today on Node.js 24+ with the database in a directory on disk. It
+It works today on Node.js 24+ with the database in a directory on disk or in
+memory, and [in browsers](#in-a-browser) in memory. On Node.js it
 passes 227 of 230 Postgres regression tests. With one client over TCP it is about
 as fast as classic PGlite, at 47–75% of native speed. With several clients it is
 up to 3.8× as fast as classic, but reaches only 17–21% of native with 16. It is
@@ -59,7 +60,9 @@ Where the code is:
 | --------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Public API, process and session handling            | `packages/pglite/src/multiproc/index.ts`                                               |
 | Main thread's view of the shared memory             | `packages/pglite/src/multiproc/kernel.ts`                                              |
-| What runs in each worker                            | `packages/pglite/src/multiproc/worker.ts`                                              |
+| What runs in each worker                            | `packages/pglite/src/multiproc/process.ts`                                             |
+| What differs on Node.js                             | `packages/pglite/src/multiproc/node.ts`, `worker.ts`                                   |
+| What differs in a browser                           | `packages/pglite/src/multiproc/web.ts`, `worker-web.ts`, `callStack.ts`                |
 | TCP / Unix-socket server, `pglite-server-multi` CLI | `packages/pglite-socket-multi`                                                         |
 | Emulated operating system                           | `postgres-pglite/pglite/src/pglitec/pglitec_multi*.{c,h}`                              |
 | Build                                               | `postgres-pglite/build-pglite-multi.sh`, run in docker by `build-multi-with-docker.sh` |
@@ -117,7 +120,7 @@ redirected to start a worker instead.
 
 A wasm module normally has its static data at a fixed address, so instances
 sharing a memory would overwrite each other. The build is position independent
-(`MAIN_MODULE`), so `worker.ts` moves the memory base, stack pointer and heap
+(`MAIN_MODULE`), so `process.ts` moves the memory base, stack pointer and heap
 start of each instance to the memory of its process. Two additions complete the
 separation:
 
@@ -170,6 +173,7 @@ The changes in `src/` and `contrib/` are small guards:
 | `launch_backend.c`                                        | Start a child through the kernel; read the parameter file with its real size on wasm32 |
 | `checkpointer.c`, `xlog.c`, `posix_sema.c`                | Turn off shortcuts that are only right for single-user PGlite                          |
 | `postgres.c`                                              | Remove local variables that hid global ones (also compiled in the single-user build)   |
+| `stack_depth.c`                                           | Also check the call stack of the thread, see [In a browser](#in-a-browser)             |
 | `port/emscripten.h`                                       | A memory barrier that survives the build, see below                                    |
 | Makefiles of `libpqwalreceiver`, `dblink`, `postgres_fdw` | Link libpq with its own support libraries                                              |
 
@@ -200,7 +204,36 @@ multi-instance PGlite: classic PGlite takes it as its `fs` option.
   existing blocks, takes no lock.
 - An undo log lets the main thread take back what a killed worker left half done
   (`detach`, called when the worker is gone).
-- The installation files (`share/`, `lib/`) still come from disk.
+- On Node.js, the installation files (`share/`, `lib/`) still come from disk.
+
+### In a browser
+
+The wasm, the kernel and the session API are the same as on Node.js. `platform.ts`
+lists what is not:
+
+- **Files:** the database and the installation files are each in a
+  `SharedVolume`. The page downloads and unpacks the latter once per server.
+- **Noticing that a worker is gone:** browsers have no event for it, and
+  `terminate()` returns before the thread has stopped. Each worker holds a Web
+  Lock from before it touches the memory until its end; the page waits for the
+  same lock.
+- **Call stack:** about 1 MB, and not ours to choose. Some recursions (SQL
+  functions, JSON, regular expressions) fill it while hardly using the stack that
+  Postgres measures, and overflowing it crashes the process. So every 32nd
+  `check_stack_depth()` tries whether 128 kB are left, by calling WebAssembly
+  functions with 1000 parameters. The user gets the usual "stack depth limit
+  exceeded".
+- **Memory:** if the browser refuses to reserve 4 GB, smaller sizes are tried,
+  down to 1 GB.
+
+The page must be cross-origin isolated, because shared memory requires it:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+With Vite, exclude `@electric-sql/pglite` from `optimizeDeps`.
 
 ### Server settings chosen for this environment
 
@@ -399,7 +432,8 @@ with the ones here.
 | Postgres isolation tests                        | 116 of 119 pass                                             |
 | PL/pgSQL, ECPG                                  | 13 of 13, 64 of 64 pass                                     |
 | Contrib modules that have an installcheck suite | All pass                                                    |
-| `pnpm test:multi`                               | 12 of 12 pass                                               |
+| `pnpm test:multi`                               | 18 of 18 pass                                               |
+| `pnpm test:multi:web`                           | 13 of 13 pass in Chromium 156, Firefox 157 and WebKit       |
 | `pglite-socket-multi`                           | 26 of 26 pass                                               |
 | Logical replication with native Postgres 18.7   | Works in both directions, also after restarts (manual test) |
 
@@ -432,7 +466,8 @@ mode, and Postgres' TAP tests were not run.
 - **ARM is untested and may be unsafe.** Postgres' read and write barriers still
   compile to the `atomic.fence` that the build removes. This is harmless on x86,
   which keeps that order by itself. ARM processors, Apple Silicon included, do
-  not. All testing so far was on x86-64.
+  not. All testing so far was on x86-64. This matters most in browsers: phones
+  and recent Macs are ARM.
 - **Processes are not isolated from each other.** A stray write in one backend or
   extension can damage another process. A detected crash is handled as in native
   Postgres: the server restarts all its processes and recovers.
@@ -448,8 +483,17 @@ mode, and Postgres' TAP tests were not run.
 
 ### Platform and interface
 
-- **Node.js 24+ only.** No browser, Bun or Deno support.
-- **On disk or in memory only:** no IndexedDB or OPFS storage.
+- **Node.js 24+ and browsers.** No Bun or Deno support.
+- **On disk (Node.js) or in memory only:** no IndexedDB or OPFS storage, so in a
+  browser the database is gone with the page.
+- **In a browser, no connections to other hosts** (`dblink`, `postgres_fdw`,
+  subscriptions): there are no TCP sockets. They fail as "unreachable".
+- **In a browser, stopping a busy worker can take 2 seconds:** Chromium waits that
+  long before it ends a thread by force. It only matters after `SIGKILL`;
+  processes normally end by themselves.
+- **Not tried on phones.** Reserving 1 GB of shared memory may already be too much
+  there. Browsers also slow down the timers of hidden tabs, so a
+  `statement_timeout` or a deadlock check may come late (not tested).
 - **No TLS, and no password by default.** PGlite creates databases with `trust`
   authentication, so anyone who can reach the port is a superuser. The server
   listens on 127.0.0.1 unless told otherwise.
@@ -514,9 +558,7 @@ mode, and Postgres' TAP tests were not run.
 12. **Close the gaps in the session API** listed above.
 13. **Decide on TLS, authentication and client addresses** if the server is meant
     to be reachable from other machines.
-14. **Browser support.** It needs a file system that several workers can share,
-    which IndexedDB storage is not today, and a replacement for Node's
-    `worker_threads`.
+14. **Keep a browser's database:** save it to OPFS or IndexedDB.
 
 ### Release
 

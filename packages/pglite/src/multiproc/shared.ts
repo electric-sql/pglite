@@ -1,12 +1,18 @@
 /**
  * What the main thread and the worker of a process tell each other.
- * See index.ts (main thread) and worker.ts (worker).
+ * See index.ts (main thread) and process.ts (worker).
  */
 
 /** Where the files of the installation are for a process */
 export const PGROOT = '/pglite'
 /** Where the database directory is for a process */
 export const PGDATA = '/pgdata'
+
+/**
+ * Files a process mounts: a directory on disk, or the files in memory of a
+ * SharedVolume and which client of it the process is
+ */
+export type FileSource = string | { buffer: SharedArrayBuffer; client: number }
 
 /** Everything a worker needs to become a Postgres process */
 export interface LaunchDescriptor {
@@ -25,13 +31,10 @@ export interface LaunchDescriptor {
   args?: string[]
   /** Environment variables of the process */
   env: Record<string, string>
-  /** Directory on disk with the files of the installation (PGROOT) */
-  runtimeDir: string
-  /**
-   * The database (PGDATA): its directory on disk, or the files in memory
-   * (SharedMemFS) and which client of them the process is
-   */
-  dataDir: string | { buffer: SharedArrayBuffer; client: number }
+  /** The files of the installation (PGROOT) */
+  installation: FileSource
+  /** The database directory (PGDATA) */
+  database: FileSource
   /** More host directories the process sees: path in the process -> host */
   hostMounts: Record<string, string>
 }
@@ -55,3 +58,9 @@ export type WorkerRequest =
   // connect(): open a socket to host:port and relay between it and the
   // server's end of this connection of the kernel
   | { type: 'connect'; conn: number; host: string; port: number }
+
+/** What the worker of a browser posts */
+export type WebWorkerMessage =
+  | WorkerRequest
+  // it holds the lock that tells when it ends
+  | { type: 'locked' }

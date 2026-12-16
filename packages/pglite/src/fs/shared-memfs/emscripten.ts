@@ -195,6 +195,7 @@ export function mountSharedVolume(
       )
     },
     readlink(node: Node): string {
+      if (!FS.isLink(node.mode)) throw new FS.ErrnoError(28)
       const target = new Uint8Array(attempt(() => volume.size(node)))
       volume.read(node, target, 0, target.length, 0)
       return new TextDecoder().decode(target)

@@ -50,10 +50,12 @@ const entryPoints = [
   'src/node-postgres/index.ts',
 ]
 
-// Multi-process PGlite (Node.js). Its WASM build is a separate one
+// Multi-process PGlite. Its WASM build is a separate one
 // (`pnpm wasm:build:multi`): without it, this part is left out.
 if (fs.existsSync(path.join(root, 'release', 'pglite-multi.js'))) {
-  entryPoints.push('src/multiproc/index.ts', 'src/multiproc/worker.ts')
+  for (const name of ['index', 'node', 'worker', 'worker-web']) {
+    entryPoints.push(`src/multiproc/${name}.ts`)
+  }
 }
 
 const contribDir = path.join(root, 'src', 'contrib')

@@ -9,25 +9,24 @@
  *   await postmaster.close()
  *
  * Every Postgres process (postmaster, backends, checkpointer, parallel
- * workers...) runs in a worker thread of its own (worker.ts), and all of
+ * workers...) runs in a worker thread of its own (process.ts), and all of
  * them live in one shared WebAssembly.Memory. What an operating system
  * does for processes is done in that memory by C code, see
  * postgres-pglite/pglite/src/pglitec/pglitec_multi.h and kernel.ts. The main
  * thread starts and stops the workers and is the client of the sessions.
  *
+ * It runs on Node.js and in browsers (node.ts, web.ts). A browser has no
+ * directories, the database is in memory there. The page has to be
+ * cross-origin isolated.
+ *
  * Limits to know about:
- * - Node.js only. The database lives in a directory on disk, or in memory
+ * - The database lives in a directory on disk (Node.js), or in memory
  *   (`memory://`, see SharedMemFS).
  * - The number of processes is bounded by the memory: by default a few
  *   dozen, of which Postgres needs about six for itself (`maxProcesses`).
  * - A backend has a fixed amount of memory (`backendMemory`, 128 MB by
  *   default).
  */
-import * as wt from 'node:worker_threads'
-import * as net from 'node:net'
-import * as fs from 'node:fs'
-import * as path from 'node:path'
-import { constants as osConstants } from 'node:os'
 import { Mutex } from 'async-mutex'
 import { Parser as ProtocolParser, serialize } from '@electric-sql/pg-protocol'
 import {
@@ -49,23 +48,23 @@ import type {
 import {
   ClientPipe,
   Kernel,
-  CONNECT_OK,
-  CONNECT_REFUSED,
-  CONNECT_TIMEDOUT,
-  CONNECT_HOSTUNREACH,
-  CONNECT_NETUNREACH,
-  CONNECT_FAILED,
   createMemory,
   maxProcesses,
-  memoryLayout,
   SIGABRT,
   SIGINT,
   SIGKILL,
+  SIGNALS,
   type MemoryLayout,
   type MemoryOptions,
 } from './kernel.js'
 import { SharedMemFS } from '../fs/shared-memfs/index.js'
-import { prepareRuntimeDir } from './runtimeDir.js'
+import {
+  VolumeFiles,
+  type Files,
+  type Platform,
+  type ProcessWorker,
+} from './platform.js'
+import webPlatform from './web.js'
 import {
   PGDATA,
   PGROOT,
@@ -97,13 +96,13 @@ export interface WorkerPostmasterOptions extends MemoryOptions {
   /** Called with every line the server logs */
   onLog?: (line: string) => void
   /**
-   * Directory where the files of the installation are unpacked. Default: a
+   * Node.js: directory where the files of the installation are unpacked. Default: a
    * directory under the temporary directory of the system, shared by all
    * servers of this version of PGlite.
    */
   runtimeDir?: string
   /**
-   * More directories of the host that the server sees, as
+   * Node.js: more directories of the host that the server sees, as
    * `{ '/path/in/the/server': '/path/on/the/host' }`.
    */
   hostMounts?: Record<string, string>
@@ -111,11 +110,10 @@ export interface WorkerPostmasterOptions extends MemoryOptions {
 
 interface ProcessHandle {
   slot: number
-  worker: wt.Worker
+  worker: ProcessWorker
   /** SIGKILL was sent: its end is a death by that signal */
   killed: boolean
-  alarm?: NodeJS.Timeout
-  gone: Promise<void>
+  alarm?: ReturnType<typeof setTimeout>
 }
 
 /** A channel is a session or a raw connection */
@@ -128,10 +126,14 @@ interface Channel {
 // An abstract Unix-domain socket address: no file, it only exists in the
 // kernel of multi-process PGlite.
 const SOCKET_DIR = '@pglite'
-// call stack of the thread of a process, see #spawn
-const WORKER_STACK_MB = 64
 // how long processes get to exit by themselves once the postmaster is gone
 const ORPHAN_GRACE_MS = 5_000
+const IN_NODE =
+  typeof process === 'object' && typeof process.versions?.node === 'string'
+
+// (a browser must not load the part for Node.js)
+const loadPlatform = async (): Promise<Platform> =>
+  IN_NODE ? (await import('./node.js')).default : webPlatform
 
 export class WorkerPostmaster implements AsyncDisposable {
   /**
@@ -179,11 +181,15 @@ export class WorkerPostmaster implements AsyncDisposable {
   readonly #options: WorkerPostmasterOptions
   readonly #kernel: Kernel
   readonly #wasmModule: WebAssembly.Module
-  readonly #runtimeDir: string
+  readonly #platform: Platform
+  readonly #installation: Files
+  readonly #database: Files
   readonly #processes = new Map<number, ProcessHandle>()
   readonly #channels = new Set<Channel>()
+  /** Backends that closed their connection and still have their memory */
+  readonly #leaving = new Set<Promise<void>>()
   // sockets of the connections processes opened to other hosts
-  readonly #outgoing = new Set<net.Socket>()
+  readonly #outgoing = new Set<() => void>()
   // the last lines of the log, for error messages
   readonly #recentLog: string[] = []
 
@@ -199,17 +205,22 @@ export class WorkerPostmaster implements AsyncDisposable {
   private constructor(
     dataDir: string,
     options: WorkerPostmasterOptions,
+    platform: Platform,
     wasmModule: WebAssembly.Module,
-    runtimeDir: string,
+    installation: Files,
+    database: Files,
   ) {
     this.dataDir = dataDir
     this.fs = options.fs
     this.debug = options.debug ?? 0
     this.#options = options
-    this.layout = memoryLayout(options)
-    this.#kernel = new Kernel(createMemory(this.layout))
+    const { layout, memory } = createMemory(options)
+    this.layout = layout
+    this.#kernel = new Kernel(memory)
+    this.#platform = platform
     this.#wasmModule = wasmModule
-    this.#runtimeDir = runtimeDir
+    this.#installation = installation
+    this.#database = database
   }
 
   /**
@@ -223,8 +234,8 @@ export class WorkerPostmaster implements AsyncDisposable {
   ): Promise<WorkerPostmaster> {
     if (/^(idb|opfs-ahp|memfs2opfs):\/\//.test(dataDir)) {
       throw new Error(
-        'Multi-process PGlite needs a database on disk or in memory: ' +
-          `"${dataDir}" is not supported`,
+        'Multi-process PGlite needs a database on disk (Node.js) or in ' +
+          `memory ("memory://"): "${dataDir}" is not supported`,
       )
     }
     const inMemory = dataDir.startsWith('memory://')
@@ -234,34 +245,34 @@ export class WorkerPostmaster implements AsyncDisposable {
       throw new Error('The option "fs" is for databases in "memory://"')
     }
     if (dataDir.startsWith('file://')) dataDir = dataDir.slice(7)
-    const dir = inMemory ? dataDir : path.resolve(dataDir)
-    const exists = options.fs
-      ? options.fs.volume.stat('PG_VERSION') !== undefined
-      : fs.existsSync(path.join(dir, 'PG_VERSION'))
-    if (!exists) {
+    if (!IN_NODE && (!inMemory || options.hostMounts)) {
+      throw new Error('In a browser, the database has to be in "memory://"')
+    }
+    const platform = await loadPlatform()
+    const database = options.fs
+      ? new VolumeFiles(options.fs.volume)
+      : platform.directory(dataDir)
+
+    const [wasmModule, installation] = await Promise.all([
+      platform.loadModule(),
+      platform.installation(options.runtimeDir),
+    ])
+    if (!database.exists('PG_VERSION')) {
       // initdb, done by a single-process PGlite that is closed right away
       const init = await PGlite.create({
-        ...(options.fs ? { fs: options.fs } : { dataDir: dir }),
+        ...(options.fs ? { fs: options.fs } : { dataDir }),
         database: options.database,
         username: options.username,
       })
       await init.close()
     }
-
-    const [wasmModule, runtimeDir] = await Promise.all([
-      fs.promises
-        .readFile(new URL('../../release/pglite-multi.wasm', import.meta.url))
-        .then((bytes) => WebAssembly.compile(bytes)),
-      prepareRuntimeDir(
-        new URL('../../release/pglite-multi-fs.tar.gz', import.meta.url),
-        options.runtimeDir,
-      ),
-    ])
     const postmaster = new WorkerPostmaster(
-      dir,
+      dataDir,
       options,
+      platform,
       wasmModule,
-      runtimeDir,
+      installation,
+      database,
     )
     await postmaster.#start()
     return postmaster
@@ -292,8 +303,8 @@ export class WorkerPostmaster implements AsyncDisposable {
    * fast or immediate shutdown. With `pid`, the signal goes to that process
    * of the server.
    */
-  signal(signal: NodeJS.Signals, pid?: number) {
-    const signum = osConstants.signals[signal]
+  signal(signal: keyof typeof SIGNALS, pid?: number) {
+    const signum = SIGNALS[signal]
     const slot = pid === undefined ? 0 : this.#kernel.slotOf(pid)
     if (slot === -1 || !signum || !this.#kernel.booted) return
     if (signum === SIGKILL) this.#kill(slot)
@@ -314,8 +325,8 @@ export class WorkerPostmaster implements AsyncDisposable {
 
   /** Start the worker of the process the kernel has in this slot */
   #spawn(slot: number, args?: string[]) {
-    const volume = this.fs?.volume
-    const client = volume?.attach()
+    const installation = this.#installation.attach()
+    const database = this.#database.attach()
     const descriptor: LaunchDescriptor = {
       memory: this.#kernel.memory,
       wasmModule: this.#wasmModule,
@@ -343,166 +354,76 @@ export class WorkerPostmaster implements AsyncDisposable {
         PGHOST: SOCKET_DIR,
         ICU_DATA: `${PGROOT}/icu`,
       },
-      runtimeDir: this.#runtimeDir,
-      dataDir: volume
-        ? { buffer: volume.buffer, client: client! }
-        : this.dataDir,
+      installation,
+      database,
       hostMounts: this.#options.hostMounts ?? {},
     }
-    // (this file and the worker's are built side by side, as .js or .cjs)
-    const workerFile = import.meta.url.endsWith('.cjs')
-      ? './worker.cjs'
-      : './worker.js'
-    const worker = new wt.Worker(new URL(workerFile, import.meta.url), {
-      workerData: descriptor,
-      // Deep recursion in Postgres is stopped by its own check of the
-      // stack depth (max_stack_depth), which only sees the stack in the
-      // memory of the process. Give the call stack of the thread room to
-      // get there before it overflows itself, which would be a crash.
-      resourceLimits: { stackSizeMb: WORKER_STACK_MB },
-      name: `postgres ${slot}`,
-    })
-    let whenGone!: () => void
-    const handle: ProcessHandle = {
-      slot,
-      worker,
-      killed: false,
-      gone: new Promise<void>((resolve) => {
-        whenGone = resolve
-      }),
-    }
+    const worker = this.#platform.startWorker(
+      descriptor,
+      (request) => this.#onRequest(handle, request),
+      (e: any) =>
+        this.#log(`process in slot ${slot} failed: ${e?.stack ?? e}`, true),
+    )
+    const handle: ProcessHandle = { slot, worker, killed: false }
     this.#processes.set(slot, handle)
 
-    worker.on('message', (request: WorkerRequest) => {
-      switch (request.type) {
-        case 'log':
-          this.#log(request.text, request.error)
-          break
-        case 'spawn':
-          this.#spawn(request.slot)
-          break
-        case 'kill':
-          this.#kill(request.slot)
-          break
-        case 'connect':
-          this.#connectOut(request.conn, request.host, request.port)
-          break
-        case 'alarm': {
-          const target = this.#processes.get(request.slot)
-          if (!target) break
-          clearTimeout(target.alarm)
-          if (request.ms > 0) {
-            target.alarm = setTimeout(
-              () => this.#kernel.alarm(request.slot, request.gen),
-              request.ms,
-            )
-          }
-          break
-        }
-        case 'exit':
-        case 'crash':
-          // its last messages are here: the thread can go
-          void worker.terminate()
-          break
-      }
-    })
-    worker.on('error', (e) => {
-      this.#log(`process in slot ${slot} failed: ${e?.stack ?? e}`, true)
-    })
-    worker.on('exit', () => {
+    void worker.gone.then(() => {
       clearTimeout(handle.alarm)
       if (this.#processes.get(slot) === handle) this.#processes.delete(slot)
-      volume?.detach(client!)
+      this.#installation.detach(installation)
+      this.#database.detach(database)
       // A process that exited said so in the kernel. One that did not has
       // crashed or was killed: say it for it.
       const status = this.#kernel.workerGone(
         slot,
         handle.killed ? SIGKILL : SIGABRT,
       )
-      whenGone()
       if (slot === 0) this.#onPostmasterExit(status)
     })
   }
 
+  #onRequest(handle: ProcessHandle, request: WorkerRequest) {
+    switch (request.type) {
+      case 'log':
+        this.#log(request.text, request.error)
+        break
+      case 'spawn':
+        this.#spawn(request.slot)
+        break
+      case 'kill':
+        this.#kill(request.slot)
+        break
+      case 'connect':
+        this.#connectOut(request.conn, request.host, request.port)
+        break
+      case 'alarm': {
+        const target = this.#processes.get(request.slot)
+        if (!target) break
+        clearTimeout(target.alarm)
+        if (request.ms > 0) {
+          target.alarm = setTimeout(
+            () => this.#kernel.alarm(request.slot, request.gen),
+            request.ms,
+          )
+        }
+        break
+      }
+      case 'exit':
+      case 'crash':
+        // its last messages are here: the thread can go
+        handle.worker.terminate()
+        break
+    }
+  }
+
   // ---------- outgoing connections ----------
 
-  /**
-   * A process connects to another host (dblink, postgres_fdw, a
-   * subscription...). A worker cannot have the socket: it does not return
-   * to its event loop while Postgres runs. The socket lives here, and its
-   * bytes go through the connection of the kernel the process holds.
-   */
+  /** A process connects to another host (dblink, postgres_fdw...) */
   #connectOut(conn: number, host: string, port: number) {
     const pipe = this.#kernel.remote(conn)
-    const socket = net.connect({ host, port })
-    socket.setNoDelay(true)
-    this.#outgoing.add(socket)
-    // received from the other host, not yet taken by the process
-    const incoming: Buffer[] = []
-    let ended = false
-    let connected = false
-
-    const pump = () => {
-      // (read before looking: nothing is sent after the process closed)
-      const closed = pipe.clientClosed
-      // process -> host
-      if (connected) {
-        for (let chunk; (chunk = pipe.read()); ) socket.write(chunk)
-      }
-      if (closed) {
-        // the process closed its socket: what it sent last still goes out
-        this.#outgoing.delete(socket)
-        if (connected) socket.end()
-        else socket.destroy()
-        socket.resume()
-        pipe.release()
-        return
-      }
-      if (!connected) return
-      // host -> process, as fast as the process reads
-      while (incoming.length > 0) {
-        const n = pipe.write(incoming[0])
-        if (n < incoming[0].length) {
-          incoming[0] = incoming[0].subarray(n)
-          break
-        }
-        incoming.shift()
-      }
-      if (incoming.length > 0) socket.pause()
-      else if (ended) pipe.close()
-      else socket.resume()
-    }
-
-    socket.on('connect', () => {
-      connected = true
-      pipe.setConnectStatus(CONNECT_OK)
-      pump()
-    })
-    socket.on('data', (chunk: Buffer) => {
-      incoming.push(chunk)
-      pump()
-    })
-    socket.on('error', (e: NodeJS.ErrnoException) => {
-      if (!connected) {
-        pipe.setConnectStatus(
-          {
-            ECONNREFUSED: CONNECT_REFUSED,
-            ETIMEDOUT: CONNECT_TIMEDOUT,
-            EHOSTUNREACH: CONNECT_HOSTUNREACH,
-            ENOTFOUND: CONNECT_HOSTUNREACH,
-            EAI_AGAIN: CONNECT_HOSTUNREACH,
-            ENETUNREACH: CONNECT_NETUNREACH,
-          }[e.code ?? ''] ?? CONNECT_FAILED,
-        )
-      }
-    })
-    socket.on('close', () => {
-      // what was received before is still for the process to read
-      ended = true
-      if (connected) pump()
-    })
-    pipe.onActivity = pump
-    pipe.watch()
+    const disconnect = this.#platform.connectOut(pipe, host, port)
+    this.#outgoing.add(disconnect)
+    void pipe.released.then(() => this.#outgoing.delete(disconnect))
   }
 
   /** SIGKILL: not something a process handles, its thread is stopped */
@@ -510,7 +431,7 @@ export class WorkerPostmaster implements AsyncDisposable {
     const handle = this.#processes.get(slot)
     if (!handle) return
     handle.killed = true
-    void handle.worker.terminate()
+    handle.worker.terminate()
   }
 
   #onPostmasterExit(status: number) {
@@ -526,9 +447,9 @@ export class WorkerPostmaster implements AsyncDisposable {
     const timer = setTimeout(() => {
       for (const p of stragglers) this.#kill(p.slot)
     }, ORPHAN_GRACE_MS)
-    void Promise.all(stragglers.map((p) => p.gone)).then(() => {
+    void Promise.all(stragglers.map((p) => p.worker.gone)).then(() => {
       clearTimeout(timer)
-      for (const socket of this.#outgoing) socket.destroy()
+      for (const disconnect of this.#outgoing) disconnect()
       this.#outgoing.clear()
       this.#closed = true
       this.#whenExited(status)
@@ -555,13 +476,6 @@ export class WorkerPostmaster implements AsyncDisposable {
 
     // The postmaster writes "ready" in its pid file once it accepts
     // connections (after crash recovery, if it has to do one).
-    const readPidFile = async () =>
-      this.fs
-        ? new TextDecoder().decode(this.fs.volume.readFile('postmaster.pid'))
-        : fs.promises.readFile(
-            path.join(this.dataDir, 'postmaster.pid'),
-            'utf8',
-          )
     for (;;) {
       if (this.#exitStatus !== undefined) {
         throw new Error(
@@ -569,7 +483,8 @@ export class WorkerPostmaster implements AsyncDisposable {
             this.#logTail(),
         )
       }
-      const lines = await readPidFile()
+      const lines = await this.#database
+        .read('postmaster.pid')
         .then((text) => text.split('\n'))
         .catch(() => [] as string[])
       // (the start time tells a file left by a server that was killed)
@@ -585,7 +500,9 @@ export class WorkerPostmaster implements AsyncDisposable {
 
   // ---------- sessions ----------
 
-  #connect(): ClientPipe {
+  async #connect(): Promise<ClientPipe> {
+    // there may only be room for a new backend once these are gone
+    await Promise.all(this.#leaving)
     if (!this.ready) {
       throw new Error('The postmaster is not running')
     }
@@ -596,17 +513,38 @@ export class WorkerPostmaster implements AsyncDisposable {
     return pipe
   }
 
+  #onBackendLeaving(pid: number) {
+    const handle = [...this.#processes.values()].find(
+      ({ slot }) => this.#kernel.pid(slot) === pid,
+    )
+    if (!handle) return
+    const left = handle.worker.gone.then(async () => {
+      // the postmaster still has to notice
+      while (
+        this.#kernel.pid(handle.slot) === pid &&
+        this.#exitStatus === undefined
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 1))
+      }
+      this.#leaving.delete(left)
+    })
+    this.#leaving.add(left)
+  }
+
   /**
    * Open a session: the postmaster starts a backend process, in a worker of
    * its own, and the returned object talks to it.
    */
   async createSession(): Promise<WorkerSession> {
     const session = new WorkerSession({
-      pipe: this.#connect(),
+      pipe: await this.#connect(),
       debug: this.debug,
       database: this.#options.database ?? 'postgres',
       username: this.#options.username ?? 'postgres',
-      onClosed: () => this.#channels.delete(session),
+      onClosed: (pid) => {
+        this.#channels.delete(session)
+        this.#onBackendLeaving(pid)
+      },
     })
     this.#channels.add(session)
     try {
@@ -627,9 +565,10 @@ export class WorkerPostmaster implements AsyncDisposable {
    * This is what a network server gives to each client that connects.
    */
   async createConnection(): Promise<WorkerConnection> {
-    const connection = new WorkerConnection(this.#connect(), () =>
-      this.#channels.delete(connection),
-    )
+    const connection = new WorkerConnection(await this.#connect(), (pid) => {
+      this.#channels.delete(connection)
+      this.#onBackendLeaving(pid)
+    })
     this.#channels.add(connection)
     await connection._started
     if (connection.closed) {
@@ -657,10 +596,13 @@ export class WorkerPostmaster implements AsyncDisposable {
     if (this.#exitStatus === undefined) {
       // SIGINT: fast shutdown
       this.#kernel.postSignal(0, SIGINT)
-      const timeout = new Promise<'timeout'>((resolve) =>
-        setTimeout(() => resolve('timeout'), 30_000).unref(),
-      )
-      if ((await Promise.race([this.#exited, timeout])) === 'timeout') {
+      let timer
+      const timeout = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), 30_000)
+      })
+      const result = await Promise.race([this.#exited, timeout])
+      clearTimeout(timer)
+      if (result === 'timeout') {
         this.#log('the postmaster did not shut down, killing it', true)
         for (const p of [...this.#processes.values()]) this.#kill(p.slot)
       }
@@ -777,7 +719,7 @@ export class WorkerConnection implements Channel {
   readonly _started: Promise<void>
 
   /** @internal use `WorkerPostmaster.createConnection()` */
-  constructor(pipe: ClientPipe, onClosed: () => void) {
+  constructor(pipe: ClientPipe, onClosed: (backendPid: number) => void) {
     this.#transport = new Transport(pipe)
     this._started = new Promise<void>((resolve) => {
       this.#transport.onStarted = resolve
@@ -787,7 +729,7 @@ export class WorkerConnection implements Channel {
       for (const listener of this.#dataListeners) listener(data)
     }
     this.#transport.onClose = () => {
-      onClosed()
+      onClosed(this.backendPid)
       for (const listener of this.#closeListeners) listener()
     }
     this.#transport.start()
@@ -905,7 +847,7 @@ export class WorkerSession extends BasePGlite implements Channel {
     debug: DebugLevel
     database: string
     username: string
-    onClosed: () => void
+    onClosed: (backendPid: number) => void
   }) {
     super()
     this.debug = args.debug
@@ -931,7 +873,7 @@ export class WorkerSession extends BasePGlite implements Channel {
     this.#transport.onClose = () => {
       this.#closed = true
       this.#ready = false
-      args.onClosed()
+      args.onClosed(this.#transport.backendPid)
       this.#fail(new Error('The backend process closed the connection'))
       this.#whenClosed()
     }

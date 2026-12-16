@@ -49,6 +49,15 @@ describe('multi-process in workers', () => {
     await b.close()
   })
 
+  it('has room again as soon as sessions are closed', async () => {
+    for (let round = 0; round < 10; round++) {
+      const sessions = await Promise.all(
+        Array.from({ length: 15 }, () => postmaster.createSession()),
+      )
+      await Promise.all(sessions.map((s) => s.close()))
+    }
+  })
+
   it('shares the database between sessions', async () => {
     const a = await postmaster.createSession()
     const b = await postmaster.createSession()
