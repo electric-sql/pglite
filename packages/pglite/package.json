@@ -60,6 +60,16 @@
         "default": "./dist/worker/index.cjs"
       }
     },
+    "./multiproc": {
+      "import": {
+        "types": "./dist/multiproc/index.d.ts",
+        "default": "./dist/multiproc/index.js"
+      },
+      "require": {
+        "types": "./dist/multiproc/index.d.cts",
+        "default": "./dist/multiproc/index.cjs"
+      }
+    },
     "./nodefs": {
       "import": {
         "types": "./dist/fs/nodefs.d.ts",
@@ -161,6 +171,7 @@
     "test:bun": "pnpm test:clean && bun test --timeout 15000 tests/basic.test.ts tests/live.test.ts tests/targets/runtimes/node-fs.test.js",
     "test:deno": "cd tests/targets/deno && deno task test",
     "test:node": "pnpm test:clean && pnpm vitest tests/targets/runtimes/node-*.test.js",
+    "test:multi": "vitest --config vitest.multi.config.ts",
     "test:runtimes": "pnpm test:bun && pnpm test:node",
     "test:integration": "pnpm test:runtimes && pnpm test:web",
     "test:clean": "rm -rf ./pgdata-test",
