@@ -188,6 +188,20 @@ does nothing for such files, so it is replaced by a real one and `fsync=on`
 means what it says. The installation files are unpacked once to a temporary
 directory that all processes mount.
 
+### In memory: files in a second shared buffer
+
+With `memory://`, the database is in a `SharedMemFS`
+(`packages/pglite/src/fs/shared-memfs`): a file system in a growable
+`SharedArrayBuffer` of its own, so files take nothing from the 4 GB of the
+processes. Each worker mounts it and works on it directly. It does not depend on
+multi-instance PGlite: classic PGlite takes it as its `fs` option.
+
+- One lock protects names, sizes and block lists. Reading, and writing to
+  existing blocks, takes no lock.
+- An undo log lets the main thread take back what a killed worker left half done
+  (`detach`, called when the worker is gone).
+- The installation files (`share/`, `lib/`) still come from disk.
+
 ### Server settings chosen for this environment
 
 | Setting                     | Value  | Reason                                                                       |
@@ -435,7 +449,7 @@ mode, and Postgres' TAP tests were not run.
 ### Platform and interface
 
 - **Node.js 24+ only.** No browser, Bun or Deno support.
-- **On-disk databases only:** no in-memory, IndexedDB or OPFS storage.
+- **On disk or in memory only:** no IndexedDB or OPFS storage.
 - **No TLS, and no password by default.** PGlite creates databases with `trust`
   authentication, so anyone who can reach the port is a superuser. The server
   listens on 127.0.0.1 unless told otherwise.

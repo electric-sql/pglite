@@ -110,6 +110,16 @@
         "default": "./dist/fs/memfs-frontend.cjs"
       }
     },
+    "./shared-memfs": {
+      "import": {
+        "types": "./dist/fs/shared-memfs/index.d.ts",
+        "default": "./dist/fs/shared-memfs/index.js"
+      },
+      "require": {
+        "types": "./dist/fs/shared-memfs/index.d.cts",
+        "default": "./dist/fs/shared-memfs/index.cjs"
+      }
+    },
     "./basefs": {
       "import": {
         "types": "./dist/fs/base.d.ts",

@@ -27,8 +27,11 @@ export interface LaunchDescriptor {
   env: Record<string, string>
   /** Directory on disk with the files of the installation (PGROOT) */
   runtimeDir: string
-  /** The database directory on disk (PGDATA) */
-  dataDir: string
+  /**
+   * The database (PGDATA): its directory on disk, or the files in memory
+   * (SharedMemFS) and which client of them the process is
+   */
+  dataDir: string | { buffer: SharedArrayBuffer; client: number }
   /** More host directories the process sees: path in the process -> host */
   hostMounts: Record<string, string>
 }

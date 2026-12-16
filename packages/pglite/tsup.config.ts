@@ -43,6 +43,7 @@ const entryPoints = [
   'src/fs/memfs2opfs.ts',
   'src/fs/memfs-frontend.ts',
   'src/fs/base.ts',
+  'src/fs/shared-memfs/index.ts',
   'src/templating.ts',
   'src/live/index.ts',
   'src/worker/index.ts',

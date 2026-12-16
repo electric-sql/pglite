@@ -16,7 +16,8 @@
  * thread starts and stops the workers and is the client of the sessions.
  *
  * Limits to know about:
- * - Node.js only, and the database lives in a directory on disk.
+ * - Node.js only. The database lives in a directory on disk, or in memory
+ *   (`memory://`, see SharedMemFS).
  * - The number of processes is bounded by the memory: by default a few
  *   dozen, of which Postgres needs about six for itself (`maxProcesses`).
  * - A backend has a fixed amount of memory (`backendMemory`, 128 MB by
@@ -63,6 +64,7 @@ import {
   type MemoryLayout,
   type MemoryOptions,
 } from './kernel.js'
+import { SharedMemFS } from '../fs/shared-memfs/index.js'
 import { prepareRuntimeDir } from './runtimeDir.js'
 import {
   PGDATA,
@@ -74,6 +76,12 @@ import {
 export type { MemoryOptions } from './kernel.js'
 
 export interface WorkerPostmasterOptions extends MemoryOptions {
+  /**
+   * With `memory://`: where the files of the database are, to keep them after
+   * the server is closed or to start from an existing database. Default: a
+   * new SharedMemFS.
+   */
+  fs?: SharedMemFS
   /** 0: quiet, 1 and more: the log of the server goes to the console */
   debug?: DebugLevel
   /** Database of the sessions. Default: postgres */
@@ -154,7 +162,18 @@ export class WorkerPostmaster implements AsyncDisposable {
     ...['-c', 'log_checkpoints=off'],
   ]
 
+  /** Added to them if the database is in memory */
+  static readonly memoryStartParams = [
+    // there is nothing to sync to
+    ...['-c', 'fsync=off'],
+    // WAL takes memory: keep less of it
+    ...['-c', 'min_wal_size=32MB'],
+    ...['-c', 'max_wal_size=128MB'],
+  ]
+
   readonly dataDir: string
+  /** The files of the database, if it is in memory */
+  readonly fs: SharedMemFS | undefined
   readonly debug: DebugLevel
   readonly layout: MemoryLayout
   readonly #options: WorkerPostmasterOptions
@@ -184,6 +203,7 @@ export class WorkerPostmaster implements AsyncDisposable {
     runtimeDir: string,
   ) {
     this.dataDir = dataDir
+    this.fs = options.fs
     this.debug = options.debug ?? 0
     this.#options = options
     this.layout = memoryLayout(options)
@@ -195,23 +215,33 @@ export class WorkerPostmaster implements AsyncDisposable {
   /**
    * Start a Postgres server on a database directory, creating the database
    * if the directory is empty.
-   * @param dataDir The directory of the database, on disk
+   * @param dataDir The directory of the database, on disk, or `memory://`
    */
   static async create(
     dataDir: string,
     options: WorkerPostmasterOptions = {},
   ): Promise<WorkerPostmaster> {
-    if (/^(memory|idb|opfs-ahp):\/\//.test(dataDir)) {
+    if (/^(idb|opfs-ahp|memfs2opfs):\/\//.test(dataDir)) {
       throw new Error(
-        'Multi-process PGlite needs a database directory on disk: ' +
+        'Multi-process PGlite needs a database on disk or in memory: ' +
           `"${dataDir}" is not supported`,
       )
     }
+    const inMemory = dataDir.startsWith('memory://')
+    if (inMemory) {
+      options = { ...options, fs: options.fs ?? new SharedMemFS() }
+    } else if (options.fs) {
+      throw new Error('The option "fs" is for databases in "memory://"')
+    }
     if (dataDir.startsWith('file://')) dataDir = dataDir.slice(7)
-    const dir = path.resolve(dataDir)
-    if (!fs.existsSync(path.join(dir, 'PG_VERSION'))) {
+    const dir = inMemory ? dataDir : path.resolve(dataDir)
+    const exists = options.fs
+      ? options.fs.volume.stat('PG_VERSION') !== undefined
+      : fs.existsSync(path.join(dir, 'PG_VERSION'))
+    if (!exists) {
       // initdb, done by a single-process PGlite that is closed right away
-      const init = await PGlite.create(dir, {
+      const init = await PGlite.create({
+        ...(options.fs ? { fs: options.fs } : { dataDir: dir }),
         database: options.database,
         username: options.username,
       })
@@ -284,6 +314,8 @@ export class WorkerPostmaster implements AsyncDisposable {
 
   /** Start the worker of the process the kernel has in this slot */
   #spawn(slot: number, args?: string[]) {
+    const volume = this.fs?.volume
+    const client = volume?.attach()
     const descriptor: LaunchDescriptor = {
       memory: this.#kernel.memory,
       wasmModule: this.#wasmModule,
@@ -312,7 +344,9 @@ export class WorkerPostmaster implements AsyncDisposable {
         ICU_DATA: `${PGROOT}/icu`,
       },
       runtimeDir: this.#runtimeDir,
-      dataDir: this.dataDir,
+      dataDir: volume
+        ? { buffer: volume.buffer, client: client! }
+        : this.dataDir,
       hostMounts: this.#options.hostMounts ?? {},
     }
     // (this file and the worker's are built side by side, as .js or .cjs)
@@ -378,6 +412,7 @@ export class WorkerPostmaster implements AsyncDisposable {
     worker.on('exit', () => {
       clearTimeout(handle.alarm)
       if (this.#processes.get(slot) === handle) this.#processes.delete(slot)
+      volume?.detach(client!)
       // A process that exited said so in the kernel. One that did not has
       // crashed or was killed: say it for it.
       const status = this.#kernel.workerGone(
@@ -510,6 +545,7 @@ export class WorkerPostmaster implements AsyncDisposable {
     const startedAt = Date.now()
     this.#spawn(0, [
       ...WorkerPostmaster.defaultStartParams,
+      ...(this.fs ? WorkerPostmaster.memoryStartParams : []),
       ...(this.#options.startParams ?? []),
       ...(this.debug > 1 ? ['-d', this.debug.toString()] : []),
       '-D',
@@ -519,7 +555,13 @@ export class WorkerPostmaster implements AsyncDisposable {
 
     // The postmaster writes "ready" in its pid file once it accepts
     // connections (after crash recovery, if it has to do one).
-    const pidFile = path.join(this.dataDir, 'postmaster.pid')
+    const readPidFile = async () =>
+      this.fs
+        ? new TextDecoder().decode(this.fs.volume.readFile('postmaster.pid'))
+        : fs.promises.readFile(
+            path.join(this.dataDir, 'postmaster.pid'),
+            'utf8',
+          )
     for (;;) {
       if (this.#exitStatus !== undefined) {
         throw new Error(
@@ -527,8 +569,7 @@ export class WorkerPostmaster implements AsyncDisposable {
             this.#logTail(),
         )
       }
-      const lines = await fs.promises
-        .readFile(pidFile, 'utf8')
+      const lines = await readPidFile()
         .then((text) => text.split('\n'))
         .catch(() => [] as string[])
       // (the start time tells a file left by a server that was killed)

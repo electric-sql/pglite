@@ -11,6 +11,8 @@
  */
 import * as wt from 'node:worker_threads'
 import * as fs from 'node:fs'
+import { mountSharedVolume } from '../fs/shared-memfs/emscripten.js'
+import { SharedVolume } from '../fs/shared-memfs/volume.js'
 import PostgresModFactory from '../../release/pglite-multi'
 import type { LaunchDescriptor, WorkerRequest } from './shared.js'
 import { PGDATA, PGROOT } from './shared.js'
@@ -277,7 +279,11 @@ async function main(): Promise<number> {
         FS.mkdir(PGROOT)
         FS.mount(m.NODEFS, { root: d.runtimeDir }, PGROOT)
         FS.mkdir(PGDATA)
-        FS.mount(m.NODEFS, { root: d.dataDir }, PGDATA)
+        if (typeof d.dataDir === 'string') {
+          FS.mount(m.NODEFS, { root: d.dataDir }, PGDATA)
+        } else {
+          mountSharedVolume(m, new SharedVolume(d.dataDir), PGDATA)
+        }
         FS.mkdirTree('/home/postgres')
         FS.writeFile('/home/postgres/.pgpass', '')
         FS.chmod('/home/postgres/.pgpass', 0o600)
