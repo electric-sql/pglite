@@ -325,19 +325,19 @@ export class PGlite
       )
     }
 
-    // Get the fs bundle
-    // We don't await the loading of the fs bundle at this point as we can continue
-    // with other work.
-    // It's resolved value `fsBundleBuffer` is set and used in `getPreloadedPackage`
-    // which is called via `PostgresModFactory` after we have awaited
-    // `fsBundleBufferPromise` below.
+    // Load the FS bundle in parallel with filesystem and extension setup.
     const fsBundleBufferPromise = options.fsBundle
       ? options.fsBundle.arrayBuffer()
       : pglUtils.getFsBundle(new URL('../release/pglite.data', import.meta.url))
+    // Setup hooks can read a resolved bundle via getPreloadedPackage.
+    // Observe failures here and let the await below propagate them.
     let fsBundleBuffer: ArrayBuffer
-    fsBundleBufferPromise.then((buffer) => {
-      fsBundleBuffer = buffer
-    })
+    fsBundleBufferPromise.then(
+      (buffer) => {
+        fsBundleBuffer = buffer
+      },
+      () => {},
+    )
 
     const wasmMemory = new WebAssembly.Memory({
       initial: options.initialMemory
@@ -562,6 +562,25 @@ export class PGlite
     // Await the fs bundle - we do this just before calling PostgresModFactory
     // as it needs the fs bundle to be ready.
     await fsBundleBufferPromise
+
+    // Wrap the final hook after filesystem and extension setup. Emscripten
+    // loads the package in an unawaited async function, but calls preInit
+    // directly in the factory before preRun unpacks the data.
+    const getPreloadedPackage = emscriptenOpts.getPreloadedPackage
+    if (getPreloadedPackage) {
+      emscriptenOpts.getPreloadedPackage = function (name, size) {
+        try {
+          return getPreloadedPackage.call(this, name, size)
+        } catch (error) {
+          const abort = () => {
+            throw error
+          }
+          this.preInit = [abort, this.preInit ?? []].flat()
+          // Avoid a fallback fetch. The factory will reject before unpacking.
+          return fsBundleBuffer
+        }
+      }
+    }
 
     // Load the database engine
     this.mod = await PostgresModFactory(emscriptenOpts)
