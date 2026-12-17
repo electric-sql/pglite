@@ -108,9 +108,9 @@ export class PGlite
 
   #protocolParser = new ProtocolParser()
 
-  // These are the current ArrayBuffer that is being read or written to
+  // These are the current buffers being read or written to
   // during a query, such as COPY FROM or COPY TO.
-  #queryReadBuffer?: ArrayBuffer
+  #queryReadBuffer?: Uint8Array
   #queryWriteChunks?: Uint8Array[]
 
   #notifyListeners = new Map<string, Set<(payload: string) => void>>()
@@ -417,18 +417,15 @@ export class PGlite
               length: number,
               position: number,
             ) => {
-              const buf = this.#queryReadBuffer
-              if (!buf) {
+              const contents = this.#queryReadBuffer
+              if (!contents) {
                 throw new Error(
                   'No /dev/blob File or Blob provided to read from',
                 )
               }
-              const contents = new Uint8Array(buf)
-              if (position >= contents.length) return 0
-              const size = Math.min(contents.length - position, length)
-              for (let i = 0; i < size; i++) {
-                buffer[offset + i] = contents[position + i]
-              }
+              if (position >= contents.byteLength || length <= 0) return 0
+              const size = Math.min(contents.byteLength - position, length)
+              buffer.set(contents.subarray(position, position + size), offset)
               return size
             },
             write: (
@@ -443,15 +440,15 @@ export class PGlite
               return length
             },
             llseek: (stream: any, offset: number, whence: number) => {
-              const buf = this.#queryReadBuffer
-              if (!buf) {
+              const contents = this.#queryReadBuffer
+              if (!contents) {
                 throw new Error('No /dev/blob File or Blob provided to llseek')
               }
               let position = offset
               if (whence === 1) {
                 position += stream.position
               } else if (whence === 2) {
-                position = new Uint8Array(buf).length
+                position += contents.byteLength
               }
               if (position < 0) {
                 throw new mod.FS.ErrnoError(28)
@@ -939,7 +936,9 @@ export class PGlite
    * @param file The file to handle
    */
   async _handleBlob(blob?: File | Blob) {
-    this.#queryReadBuffer = blob ? await blob.arrayBuffer() : undefined
+    this.#queryReadBuffer = blob
+      ? new Uint8Array(await blob.arrayBuffer())
+      : undefined
   }
 
   /**
