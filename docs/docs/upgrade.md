@@ -40,7 +40,9 @@ bun install pglite-04@npm:@electric-sql/pglite@0.4.0
 // in your upgrade code, you can then use your current PGlite
 // version to dump the database:
 import { PGlite } from '@electric-sql/pglite' // current version
+import { pgDump } from '@electric-sql/pglite-tools/pg_dump' // current version
 import { PGlite as PGlite04 } from 'pglite-04' // next version
+
 
 [...]
 
@@ -52,16 +54,16 @@ console.log(currentVersion.rows[0].version)
 
 const dumpDir = await pg03.dumpDataDir('none')
 const pgCurr = await PGlite.create({ loadDataDir: dumpDir })
-const dumpResult = await pgDump({ pg03: pgCurr })
+const dumpResult = await pgDump({ pg: pgCurr })
 
-// pg03 is PGlite instance with version 0.3.x
-const pg03 = await PGlite04.create()
+// pg04 is PGlite instance with version 0.4.x
+const pg04 = await PGlite04.create()
 
-pg03.exec(await dumpResult.text())
+pg04.exec(await dumpResult.text())
 // adapt the SEARCH_PATH to your needs
-await pg03.exec('SET SEARCH_PATH = public;')
+await pg04.exec('SET SEARCH_PATH = public;')
 
-const nextVersion = await pg03.query<{ version: string }>(
+const nextVersion = await pg04.query<{ version: string }>(
   'SELECT version();'
 )
 console.log(nextVersion.rows[0].version)
