@@ -43,7 +43,6 @@ import { PGlite } from '@electric-sql/pglite' // current version
 import { pgDump } from '@electric-sql/pglite-tools/pg_dump' // current version
 import { PGlite as PGlite04 } from 'pglite-04' // next version
 
-
 [...]
 
 // pg03 is your PGlite instance with version 0.3.x
