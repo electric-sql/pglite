@@ -49,7 +49,7 @@ Path to the directory for storing the Postgres database. You can provide a URI s
 - `fs?: Filesystem`<br />
   The alternative to providing a dataDir with a filesystem prefix is to initialise a `Filesystem` yourself and provide it here. See [Filesystems](./filesystems.md)
 - `loadDataDir?: Blob | File`<br />
-  A tarball of a PGlite `datadir` to load when the database starts. This should be a tarball produced from the related [`.dumpDataDir()`](#dumpdatadir) method.
+  A tarball of a PGlite `datadir` to load when the database starts. This should be a tarball produced from the related [`.dumpDataDir()`](#dumpdatadir) method, or a tarball of a native PGDATA folder (compatible with v0.6.x, PG19)
 - `extensions?: Extensions`<br />
   An object containing the extensions you wish to load.
 - `username?: string`<br />

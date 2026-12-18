@@ -33,7 +33,22 @@ const { rows } = await db.query('SELECT * FROM items WHERE id = $1', [1])
 await db.close()
 ```
 
-<!-- TODO(pglite): Expand with key constructor options (relaxedDurability, initialMemory, loadDataDir) and lifecycle caveats -->
+Advanced constructor options. Combine them for maximum flexibility:
+
+```ts
+import { PGlite } from '@electric-sql/pglite'
+
+const db = await PGlite.create({ 
+  relaxedDurability: true, // flush to IndexedDB asynchronously, leads to faster responsive apps
+  initialMemory: 512 * 1024 * 1024, // (in bytes) increase this to minimize pausing during memory growth
+  loadDataDir: tarball, // tarball of a PGlite `datadir` or a native PGDATA folder (compatible with v0.6.x, PG19)
+  dataDir: path, // directory in which to store PGDATA folder. Can be an already initialized database, including by a native instance
+  extensions: { vector, live, postgis }, // the extensions you wish to load
+  debug: debugLevel, // (1-5) will be passed to Postgres, can be very verbose
+  })
+```
+
+See complete api at https://pglite.dev/docs/api#main-constructor
 
 ## Storage & Filesystems
 
@@ -41,10 +56,57 @@ await db.close()
 - Node / Bun filesystem: `new PGlite('./path/to/pgdata')`
 - Browser IndexedDB: `new PGlite('idb://my-pgdata')`
 - Browser OPFS Access Handle Pool (Web Worker; see [Filesystems](https://pglite.dev/docs/filesystems) for Safari caveats): `new PGlite('opfs-ahp://my-pgdata')` (or `OpfsAhpFS` from `@electric-sql/pglite/opfs-ahp`)
+- Browser Memfs2OpfsFS (experimental): `new PGlite('memfs2opfs-db')`
 
 See [Filesystems](https://pglite.dev/docs/filesystems) and [Multi-tab Worker](https://pglite.dev/docs/multi-tab-worker).
 
-<!-- TODO(pglite): Add OPFS worker setup and multi-tab PGliteWorker guidance -->
+### OPFS worker setup
+
+```ts
+import { PGliteWorker } from '@electric-sql/pglite/worker'
+
+const pg = new PGliteWorker(
+  new Worker(new URL('./opfs-worker.js', import.meta.url), {
+    type: 'module',
+  }),
+)
+
+await pg.waitReady
+
+```
+
+## Multi-tab PGliteWorker
+
+You can run PGlite in a Web Worker so that it doesn't block the main thread. Additionally, as PGlite is single connection only, you may want to proxy multiple browser tabs to a single PGlite instance.
+
+Create worker instance js file:
+
+```js
+// my-pglite-worker.js
+import { PGlite } from '@electric-sql/pglite'
+import { worker } from '@electric-sql/pglite/worker'
+
+worker({
+  async init() {
+    // Create and return a PGlite instance
+    return new PGlite()
+  },
+})
+```
+
+Connect the `PGliteWorker` to your new worker process from your main script:
+
+```js
+import { PGliteWorker } from '@electric-sql/pglite/worker'
+
+const pg = new PGliteWorker(
+  new Worker(new URL('./my-pglite-worker.js', import.meta.url), {
+    type: 'module',
+  }),
+)
+
+// `pg` has the same interface as a standard PGlite interface
+```
 
 ## Querying, Transactions, and Compatibility
 
@@ -56,6 +118,68 @@ See [Filesystems](https://pglite.dev/docs/filesystems) and [Multi-tab Worker](ht
 See [PGlite API](https://pglite.dev/docs/api) and [ORM Support](https://pglite.dev/docs/orm-support).
 
 <!-- TODO(pglite): Add live queries (@electric-sql/pglite/live), extensions (@electric-sql/pglite/contrib/*), testing/templating, and bundler caveats -->
+
+## Live queries
+
+To subscribe to a query and automatically receive updated results when the underlying tables change, use the "live" extension.
+
+```ts
+import { PGlite } from '@electric-sql/pglite'
+import { live } from '@electric-sql/pglite/live'
+
+const pg = await PGlite.create({
+  extensions: {
+    live,
+  },
+})
+
+const ret = pg.live.query('SELECT * FROM test ORDER BY rand;', [], (res) => {
+  // here come the updates automatically
+  // res is the same as a standard query result object
+})
+```
+
+## Extensions
+
+PGlite supports most contrib extensions as well as some external ones.
+
+Contrib extension example:
+
+```ts
+// contrib extensions are bundled with the main PGlite package
+import { amcheck } from '@electric-sql/pglite/contrib/amcheck';
+const pg = new PGlite({
+  extensions: { amcheck }
+});
+
+await pg.exec('CREATE EXTENSION IF NOT EXISTS amcheck;')
+```
+
+External extension example:
+
+```ts
+// first install the @electric-sql/pglite-pgvector package
+import { vector } from '@electric-sql/pglite-pgvector';
+const pg = new PGlite({
+      extensions: {
+        vector,
+      },
+    })
+
+    await pg.exec('CREATE EXTENSION IF NOT EXISTS vector;')
+    await pg.exec(`
+    CREATE TABLE IF NOT EXISTS test (
+      id SERIAL PRIMARY KEY,
+      name TEXT,
+      vec vector(3)
+    );
+  `)
+    await pg.exec("INSERT INTO test (name, vec) VALUES ('test1', '[1,2,3]');")
+
+```
+
+Complete list of supported extensions: [PGlite extensions](https://pglite.dev/extensions/#pglite-extensions).
+
 
 ## Common Pitfalls
 
