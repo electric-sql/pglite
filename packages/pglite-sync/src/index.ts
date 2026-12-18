@@ -28,6 +28,7 @@ import {
   applyMessageToTable,
   applyMessagesToTableWithCopy,
   applyMessagesToTableWithJson,
+  quoteIdent,
 } from './apply'
 
 export * from './types'
@@ -219,7 +220,9 @@ async function createPlugin(
               await shape.onMustRefetch(tx)
             } else {
               const schema = shape.schema || 'public'
-              await tx.exec(`DELETE FROM "${schema}"."${shape.table}";`)
+              await tx.exec(
+                `DELETE FROM ${quoteIdent(schema)}.${quoteIdent(shape.table)};`,
+              )
             }
             truncateNeeded.delete(shapeName)
           }
