@@ -117,7 +117,15 @@ const pg = new PGliteWorker(
 
 See [PGlite API](https://pglite.dev/docs/api) and [ORM Support](https://pglite.dev/docs/orm-support).
 
-<!-- TODO(pglite): Add live queries (@electric-sql/pglite/live), extensions (@electric-sql/pglite/contrib/*), testing/templating, and bundler caveats -->
+## Query templating
+You can also use the [`    sql`` `](#tagged-template-queries) tagged template literal to create queries:
+
+```ts
+await pg.sql`SELECT * FROM test WHERE name = ${'test'}`
+// equivalent of pg.query('SELECT * FROM test WHERE name = $1', ['test'])
+```
+
+See the [templating](https://pglite.dev/docs/api#tagged-template-queries) section for more details and complex cases.
 
 ## Live queries
 
@@ -180,13 +188,51 @@ const pg = new PGlite({
 
 Complete list of supported extensions: [PGlite extensions](https://pglite.dev/extensions/#pglite-extensions).
 
+## Testing
+
+PGlite can be used for unit or integration tests, where each test needs (exclusive) access to a Postgres instance. A template PGlite instance can be created and then cloned and passed to each test as many times as needed. This is faster than initializing a new PGlite instance because initdb does not need to run:
+
+```ts
+  describe(`many tests that clone`, () => {
+    let templateDb: PGlite
+    let db: PGlite
+
+    beforeEach(async () => {
+      if (!templateDb) {
+        templateDb = await PGlite.create()
+        // fill in templateDb if needed
+      }
+      db = await templateDb.clone()
+    })
+
+    afterEach(async () => {
+      if (!db.closed) {
+        await db.close()
+      }
+    })
+
+    it(...)
+  })
+```
+
+## Bundler caveats
+
+PGlite locates `pglite.wasm`, `initdb.wasm` and `pglite.data` with `new URL('./file', import.meta.url)`. Bundlers that rewrite or do not understand that pattern need extra configuration:
+
+- **Vite:** exclude PGlite from dependency pre-bundling with `optimizeDeps: { exclude: ['@electric-sql/pglite'] }`. When using `PGliteWorker`, also set `worker: { format: 'es' }`, since the default `iife` format breaks production builds.
+- **Next.js:** add `@electric-sql/pglite` (and `@electric-sql/pglite-react` if used) to `transpilePackages` in `next.config.js`.
+- **esbuild:** `new URL(..., import.meta.url)` is not supported. Serve the three files yourself and pass them in as `pgliteWasmModule`, `initdbWasmModule` and `fsBundle`, or use a plugin such as `@chialab/esbuild-plugin-meta-url`.
+- **Nitro / Nuxt:** works without configuration on the `node-server` preset.
+ 
+See [Bundler Support](https://pglite.dev/docs/bundler-support) for full examples.
 
 ## Common Pitfalls
 
 - **Single connection:** PGlite runs in PostgreSQL single-user mode. Do not open two `PGlite` instances against the same persistent `dataDir` simultaneously; in browsers use `PGliteWorker` (`@electric-sql/pglite/worker`) across tabs, or use `@electric-sql/pglite-socket` to multiplex local Postgres clients.
 - **Cleanup:** Call `await db.close()` when tearing down instances in tests or short-lived scripts.
-
-<!-- TODO(pglite): Add additional runtime, bundler (Vite optimizeDeps.exclude), and WASM memory pitfalls -->
+- **Other runtimes:** Running PGlite on other WASM runtimes is untested.
+- **Bundlers:** See https://pglite.dev/docs/bundler-support for support and workarounds.
+- **WASM memory pitfalls:** PGlite starts with at least 128MB and has a hard 2GB ceiling. Allocated memory is not released, so it never shrinks.
 
 ## Moving to Cloud Postgres
 
