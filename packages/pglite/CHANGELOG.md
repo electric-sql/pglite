@@ -1,5 +1,11 @@
 # @electric-sql/pglite
 
+## 0.6.4
+
+### Patch Changes
+
+- ba29932: Include consumer-facing `AGENTS.md` in the published `@electric-sql/pglite` package.
+
 ## 0.6.3
 
 ### Patch Changes
