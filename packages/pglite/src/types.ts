@@ -132,8 +132,24 @@ export const types = {
         if (x === 0) return 'f'
       } else if (typeof x === 'string') {
         const s = x.trim().toLowerCase()
-        if (['true', 't', 'yes', 'y', 'on', '1'].includes(s)) return 't'
-        if (['false', 'f', 'no', 'n', 'off', '0'].includes(s)) return 'f'
+        // PostgreSQL also accepts unique prefixes; 'o' is ambiguous (on/off).
+        if (['true', 'tru', 'tr', 't', 'yes', 'ye', 'y', 'on', '1'].includes(s))
+          return 't'
+        if (
+          [
+            'false',
+            'fals',
+            'fal',
+            'fa',
+            'f',
+            'no',
+            'n',
+            'off',
+            'of',
+            '0',
+          ].includes(s)
+        )
+          return 'f'
       }
       throw new Error('Invalid input for boolean type')
     },

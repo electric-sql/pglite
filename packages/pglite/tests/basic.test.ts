@@ -42,6 +42,31 @@ await testEsmCjsAndDTC(async (importType) => {
       expect(result.fields[0].name).toBe('\ufeffcolumn')
     })
 
+    it('accepts PostgreSQL boolean prefixes in parameters', async () => {
+      for (const value of [
+        'tr',
+        'tru',
+        'ye',
+        'fa',
+        'fal',
+        'fals',
+        'of',
+        ' TRu ',
+        ' OF ',
+      ]) {
+        const literal = await db.query(`SELECT '${value}'::boolean AS value`)
+        const parameter = await db.query('SELECT $1::boolean AS value', [value])
+        expect(parameter.rows).toEqual(literal.rows)
+      }
+    })
+
+    it('accepts PostgreSQL boolean prefixes in array parameters', async () => {
+      const result = await db.query('SELECT $1::boolean[] AS value', [
+        ['tru', 'of', 'ye', 'fal'],
+      ])
+      expect(result.rows).toEqual([{ value: [true, false, true, false] }])
+    })
+
     it('exec', async () => {
       await db.exec(`
       CREATE TABLE IF NOT EXISTS test (

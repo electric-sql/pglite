@@ -127,14 +127,39 @@ describe('serialize', () => {
 
   // string true literals (case-insensitive, surrounding whitespace trimmed)
   it('bool from string true literals', () => {
-    for (const s of ['true', 't', 'yes', 'y', 'on', '1', 'TRUE', ' t ']) {
+    for (const s of [
+      'true',
+      'tru',
+      'tr',
+      't',
+      'yes',
+      'ye',
+      'y',
+      'on',
+      '1',
+      'TRUE',
+      ' t ',
+    ]) {
       expect(types.serializers[16](s)).toEqual('t')
     }
   })
 
   // string false literals — symmetric with the true set
   it('bool from string false literals', () => {
-    for (const s of ['false', 'f', 'no', 'n', 'off', '0', 'FALSE', ' f ']) {
+    for (const s of [
+      'false',
+      'fals',
+      'fal',
+      'fa',
+      'f',
+      'no',
+      'n',
+      'off',
+      'of',
+      '0',
+      'FALSE',
+      ' f ',
+    ]) {
       expect(types.serializers[16](s)).toEqual('f')
     }
   })
@@ -145,6 +170,8 @@ describe('serialize', () => {
     expect(() => types.serializers[16]('ture')).toThrow()
     expect(() => types.serializers[16]('maybe')).toThrow()
     expect(() => types.serializers[16]('')).toThrow()
+    expect(() => types.serializers[16]('o')).toThrow()
+    expect(() => types.serializers[16]('   ')).toThrow()
   })
 
   it('bool from non-coercible type throws', () => {
