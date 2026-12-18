@@ -4,7 +4,8 @@ description: >-
   Use when building with PGlite (embedded WASM Postgres) in Node, Bun, Deno, or
   the browser: setup, storage and filesystems, querying, live queries,
   extensions, testing, tooling (pglite-socket, pg_dump, prepopulated FS), ORMs
-  (Drizzle, Prisma, Kysely), and moving a PGlite database to cloud Postgres.
+  and clients (Drizzle, Prisma, Kysely, node-postgres `pg`), and moving a PGlite
+  database to cloud Postgres.
 metadata:
   source: https://github.com/electric-sql/pglite/tree/main/skills/pglite
 ---
@@ -23,6 +24,8 @@ PGlite runs PostgreSQL in single-user mode inside WebAssembly, which makes it a 
 - **In-browser and local-first apps** — full Postgres persisted to IndexedDB or OPFS
 - **Unit and CI tests** — fast, isolated in-memory Postgres instances per test suite
 - **Agent sandboxes and prototypes** — disposable Postgres databases inside ephemeral environments
+
+PGlite also works with `node-postgres` (`pg`): `createPgConfig()` from `@electric-sql/pglite/node-postgres` returns a config for `pg`'s `Client`, `Pool`, and `pg-cursor`, so code and libraries written against `pg` run on PGlite in Node.js without a server. See [Querying](references/querying.md#node-postgres-pg-compatibility).
 
 ## Reference Guide
 
