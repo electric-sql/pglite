@@ -103,6 +103,19 @@ export class PGliteWorker
     return pg as PGliteWorker & PGliteInterfaceExtensions<O['extensions']>
   }
 
+  async #cleanupIfClosed(
+    releaseLock?: () => void | Promise<void>,
+  ): Promise<boolean> {
+    if (!this.#closed) {
+      return false
+    }
+    await releaseLock?.()
+    for (const closeExt of this.#extensionsClose.splice(0)) {
+      await closeExt()
+    }
+    return true
+  }
+
   async #init(options: PGliteWorkerOptions = {}) {
     // Setup the extensions
     for (const [extName, ext] of Object.entries(this.#extensions)) {
@@ -129,14 +142,24 @@ export class PGliteWorker
         if (extRet.init) {
           await extRet.init()
         }
+        if (await this.#cleanupIfClosed(extRet.close)) {
+          return
+        }
         if (extRet.close) {
           this.#extensionsClose.push(extRet.close)
         }
       }
     }
 
+    if (await this.#cleanupIfClosed()) {
+      return
+    }
+
     // Wait for the worker let us know it's here
     await this.#workerHerePromise
+    if (await this.#cleanupIfClosed()) {
+      return
+    }
 
     // Send the worker the options
     const { extensions: _, ...workerOptions } = options
@@ -147,11 +170,18 @@ export class PGliteWorker
 
     // Wait for the worker let us know it's ready
     await this.#workerReadyPromise
+    if (await this.#cleanupIfClosed()) {
+      return
+    }
 
     // Acquire the tab close lock, this is released then the tab, or this
     // PGliteWorker instance, is closed
     const tabCloseLockId = `pglite-tab-close:${this.#tabId}`
-    this.#releaseTabCloseLock = await acquireLock(tabCloseLockId)
+    const releaseTabCloseLock = await acquireLock(tabCloseLockId)
+    if (await this.#cleanupIfClosed(releaseTabCloseLock)) {
+      return
+    }
+    this.#releaseTabCloseLock = releaseTabCloseLock
 
     // Start the broadcast channel used to communicate with tabs and leader election
     const broadcastChannelId = `pglite-broadcast:${this.#workerID}`
@@ -196,8 +226,8 @@ export class PGliteWorker
   }
 
   async #leaderNotifyLoop() {
-    if (!this.#connected) {
-      this.#broadcastChannel!.postMessage({
+    if (!this.#connected && !this.#closed && this.#broadcastChannel) {
+      this.#broadcastChannel.postMessage({
         type: 'tab-here',
         id: this.#tabId,
       })
@@ -309,6 +339,7 @@ export class PGliteWorker
     this.#broadcastChannel?.close()
     this.#tabChannel?.close()
     this.#releaseTabCloseLock?.()
+    this.#releaseTabCloseLock = undefined
     this.#workerProcess.terminate()
   }
 
