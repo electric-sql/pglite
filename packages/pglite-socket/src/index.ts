@@ -33,6 +33,7 @@ class QueryQueueManager {
   private debug: boolean
   private owner: number | null = null
   private awaitingSync = false
+  private cleanup?: Promise<void>
   private cleanupError?: Error
 
   constructor(db: PGlite, debug = false) {
@@ -81,7 +82,7 @@ class QueryQueueManager {
 
     this.processing = true
 
-    while (this.queue.length > 0) {
+    while (!this.cleanup && this.queue.length > 0) {
       const index =
         this.owner === null
           ? 0
@@ -168,8 +169,17 @@ class QueryQueueManager {
     }
   }
 
-  async clearTransactionIfNeeded(handlerId: number): Promise<void> {
-    if (this.owner !== handlerId) return
+  // Terminate, TCP close and server shutdown can all observe the same
+  // owner. Join its rollback even after the socket has released its slot.
+  clearTransactionIfNeeded(handlerId = this.owner): Promise<void> {
+    if (handlerId === null || this.owner !== handlerId) return Promise.resolve()
+    return (this.cleanup ??= this.resetOwner(handlerId).finally(() => {
+      this.cleanup = undefined
+      void this.processQueue()
+    }))
+  }
+
+  private async resetOwner(handlerId: number): Promise<void> {
     try {
       await this.db.runExclusive(async () => {
         // The in-flight message may itself have released the backend.
@@ -196,7 +206,6 @@ class QueryQueueManager {
       for (const query of this.queue.splice(0)) query.reject(this.cleanupError)
       return
     }
-    void this.processQueue()
   }
 }
 
@@ -767,10 +776,15 @@ export class PGLiteSocketServer extends EventTarget {
 
     // Detach all handlers
     this.log(`stop: detaching ${this.handlers.size} handlers`)
-    for (const handler of this.handlers) {
-      handler.detach(true)
-    }
+    const detaching = Array.from(this.handlers, (handler) =>
+      handler.detach(true),
+    )
     this.handlers.clear()
+    // A handler removed by a close/error event can still be rolling back.
+    await Promise.all([
+      ...detaching,
+      this.queryQueue.clearTransactionIfNeeded(),
+    ])
 
     if (!this.server) {
       this.log(`stop: server not running, nothing to do`)

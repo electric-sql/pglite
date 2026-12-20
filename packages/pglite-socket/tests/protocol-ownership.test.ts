@@ -173,6 +173,23 @@ describe('socket protocol ownership', () => {
     expect((await second).rows).toEqual([{ n: 0 }])
   })
 
+  it('resumes a waiting client after an internal execution exception', async () => {
+    await a.connect()
+    await a.query('BEGIN')
+    const second = b.query('SELECT $1::int AS n', [42])
+    await waitForQueuedPeer()
+
+    // Unlike an SQL error, a thrown exception produces no ReadyForQuery.
+    const disconnected = once(a, 'error')
+    vi.spyOn(db, 'execProtocolRawStream').mockRejectedValueOnce(
+      new Error('execution interrupted'),
+    )
+    await expect(a.query('SELECT 1')).rejects.toThrow(/connection terminated/i)
+    await disconnected
+    expect((await second).rows).toEqual([{ n: 42 }])
+    expect(db.isInTransaction()).toBe(false)
+  })
+
   it('rejects waiting work if owner cleanup fails', async () => {
     await a.connect()
     await a.query('BEGIN')
