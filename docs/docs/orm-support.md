@@ -131,6 +131,55 @@ new PGliteDialect({
 See the [Kysely documentation](https://kysely.dev/docs/getting-started?dialect=pglite)
 for more details.
 
+## Reylo
+
+[Reylo](https://reylo.dev/docs/typescript) lets you import `.sql` files in TypeScript with inferred parameter and result types. In a Node 24+ project, install the runtime and dev dependencies:
+
+```bash
+npm i @electric-sql/pglite reylo
+npm i -D typescript@7.1 @types/node @types/emscripten @electric-sql/pglite-socket
+```
+
+Enable the Reylo content mapper in `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": { "types": ["node", "emscripten"] },
+  "contentMappers": [{ "package": "reylo" }]
+}
+```
+
+Write a query in `double.sql`:
+
+```sql
+SELECT :n::int * 2 AS doubled;
+```
+
+Import the file and run it against a `PGlite` instance in `main.mts`:
+
+```ts
+import { PGlite } from '@electric-sql/pglite'
+import double from './double.sql'
+
+const db = new PGlite()
+const row = await double.run(db, { n: 21 })
+console.log(row.doubled) // 42
+await db.close()
+```
+
+At runtime, `.run()` accepts a `PGlite` instance or the transaction object from its `.transaction()` callback.
+
+Reylo needs a Postgres connection to analyze SQL files. Use [PGlite Socket](/docs/pglite-socket#one-off-commands) to start a temporary analysis database, separate from the runtime client, and pass `DATABASE_URL` to both `tsc` and Node:
+
+```bash
+npx pglite-server --port=0 --include-database-url --exit-after-run \
+  --run "tsc --noEmit --runExternalCode && node --import reylo/register main.mts"
+```
+
+This example needs no tables, so an empty database works. For application queries, load the matching schema into that analysis database.
+
+See the [Reylo PGlite docs](https://reylo.dev/docs/postgres#pglite) for more details.
+
 ## Knex.js
 
 [Knex](https://knexjs.org/) is a stable, reliable Query Builder for various
