@@ -283,6 +283,12 @@ await pg.transaction(async (tx) => {
 });
 ```
 
+##### Advisory locks
+
+PGlite has a single database session, and Postgres lets a session take an advisory lock it already holds. A second `pg_advisory_lock()` call for the same key therefore returns immediately instead of waiting, and the lock must be released once for each time it was taken.
+
+To run async work one piece at a time, use `.transaction()` instead. PGlite runs transactions one after another, so the next callback starts only when the current transaction has finished.
+
 ### close
 
 `.close(): Promise<void>`
