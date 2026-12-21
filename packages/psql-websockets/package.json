@@ -10,7 +10,7 @@
     "url": "git+https://github.com/electric-sql/pglite",
     "directory": "packages/psql-websockets"
   },
-  "private": true,
+  "private": false,
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {
