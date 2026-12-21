@@ -45,24 +45,24 @@ import { PGlite as PGlite04 } from 'pglite-04' // next version
 
 [...]
 
-// pg03 is your PGlite instance with version 0.3.x
-const currentVersion = await pg03.query<{ version: string }>(
+// pgCurr is your PGlite instance with version 0.3.x
+const currentVersion = await pgCurr.query<{ version: string }>(
   'SELECT version();'
 )
 console.log(currentVersion.rows[0].version)
 
-const dumpDir = await pg03.dumpDataDir('none')
-const pgCurr = await PGlite.create({ loadDataDir: dumpDir })
-const dumpResult = await pgDump({ pg: pgCurr })
+const dumpDir = await pgCurr.dumpDataDir('none')
+const pgCurrCopy = await PGlite.create({ loadDataDir: dumpDir })
+const dumpResult = await pgDump({ pg: pgCurrCopy })
 
-// pg04 is PGlite instance with version 0.4.x
-const pg04 = await PGlite04.create()
+// pgNext is PGlite instance with version 0.4.x
+const pgNext = await PGlite04.create()
 
-pg04.exec(await dumpResult.text())
+pgNext.exec(await dumpResult.text())
 // adapt the SEARCH_PATH to your needs
-await pg04.exec('SET SEARCH_PATH = public;')
+await pgNext.exec('SET SEARCH_PATH = public;')
 
-const nextVersion = await pg04.query<{ version: string }>(
+const nextVersion = await pgNext.query<{ version: string }>(
   'SELECT version();'
 )
 console.log(nextVersion.rows[0].version)
