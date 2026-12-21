@@ -1,5 +1,12 @@
 # @electric-sql/pglite-sync
 
+## 0.7.5
+
+### Patch Changes
+
+- Updated dependencies [ba29932]
+  - @electric-sql/pglite@0.6.4
+
 ## 0.7.4
 
 ### Patch Changes

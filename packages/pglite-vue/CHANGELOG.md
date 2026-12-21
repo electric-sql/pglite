@@ -1,5 +1,14 @@
 # @electric-sql/pglite-vue
 
+## 0.5.4
+
+### Patch Changes
+
+- Updated dependencies [ba29932]
+- Updated dependencies [1e0ca02]
+  - @electric-sql/pglite@0.6.4
+  - @electric-sql/pglite-pgvector@0.2.0
+
 ## 0.5.3
 
 ### Patch Changes
