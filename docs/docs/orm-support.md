@@ -167,9 +167,9 @@ console.log(row.doubled) // 42
 await db.close()
 ```
 
-At runtime, `.run()` accepts a `PGlite` instance or the transaction object from its `.transaction()` callback.
+Calling `.run()` uses `PGlite` or the transaction passed to its `.transaction()` callback, with no socket or `pg`.
 
-Reylo needs a Postgres connection to analyze SQL files. Use [PGlite Socket](/docs/pglite-socket#one-off-commands) to start a temporary analysis database, separate from the runtime client, and pass `DATABASE_URL` to both `tsc` and Node:
+SQL analysis runs in a separate native process over a Postgres URL, not a JS client. For uncached SQL, [PGlite Socket](/docs/pglite-socket#one-off-commands) provides a temporary analysis database with `DATABASE_URL` for `tsc` and the Node loader:
 
 ```bash
 npx pglite-server --port=0 --include-database-url --exit-after-run \
