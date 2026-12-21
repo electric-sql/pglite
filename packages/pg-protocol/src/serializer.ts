@@ -79,11 +79,6 @@ type ParseOpts = {
 const emptyValueArray: LegalValue[] = []
 
 const parse = (query: ParseOpts): Uint8Array => {
-  // expect something like this:
-  // { name: 'queryName',
-  //   text: 'select * from blah',
-  //   types: ['int8', 'bool'] }
-
   // normalize missing query names to allow for null
   const name = query.name ?? ''
   if (name.length > 63) {
@@ -98,12 +93,14 @@ const parse = (query: ParseOpts): Uint8Array => {
     /* eslint-enable no-console */
   }
 
+  // pg passes its per-query result parser object on query.types; only arrays carry parameter OIDs
+  const types = Array.isArray(query.types) ? query.types : undefined
   const buffer = writer
     .addCString(name) // name of query
     .addCString(query.text) // actual query text
-    .addInt16(query.types?.length ?? 0)
+    .addInt16(types?.length ?? 0)
 
-  query.types?.forEach((type) => buffer.addInt32(type))
+  types?.forEach((type) => buffer.addInt32(type))
 
   return writer.flush(code.parse)
 }

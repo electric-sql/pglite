@@ -177,6 +177,25 @@ describe('node-postgres + PGlite = 🔥', () => {
       }
     })
 
+  it('supports per-query custom type parsers', async () => {
+    const pglite = new PGlite()
+    const client = new Client(createPgConfig(pglite))
+    await client.connect()
+    try {
+      const query = { text: 'SELECT $1::int * 2 AS doubled', values: [21] }
+      const types = {
+        getTypeParser: () => (value: string) => `parsed:${value}`,
+      }
+
+      const result = await client.query({ ...query, types })
+      expect(result.rows).toEqual([{ doubled: 'parsed:42' }])
+      expect((await client.query(query)).rows).toEqual([{ doubled: 42 }])
+    } finally {
+      await client.end()
+      await pglite.close()
+    }
+  })
+
   it('recovers from query errors', async () => {
     const pgConfig = createPgConfig()
     const pool = new Pool(pgConfig)
