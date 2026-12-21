@@ -45,15 +45,15 @@ import { PGlite as PGlite04 } from 'pglite-04' // next version
 
 [...]
 
-// pgCurr is your PGlite instance with version 0.3.x
-const currentVersion = await pgCurr.query<{ version: string }>(
+// pgCurrent is your PGlite instance with version 0.3.x
+const currentVersion = await pgCurrent.query<{ version: string }>(
   'SELECT version();'
 )
 console.log(currentVersion.rows[0].version)
 
-const dumpDir = await pgCurr.dumpDataDir('none')
-const pgCurrCopy = await PGlite.create({ loadDataDir: dumpDir })
-const dumpResult = await pgDump({ pg: pgCurrCopy })
+const dumpDir = await pgCurrent.dumpDataDir('none')
+const pgCurrentCopy = await PGlite.create({ loadDataDir: dumpDir })
+const dumpResult = await pgDump({ pg: pgCurrentCopy })
 
 // pgNext is PGlite instance with version 0.4.x
 const pgNext = await PGlite04.create()
