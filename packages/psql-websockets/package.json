@@ -1,6 +1,6 @@
 {
   "name": "@electric-sql/psql-websockets",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "psql in the browser, connected to a remote Postgres over WebSockets",
   "author": "Electric DB Limited",
   "homepage": "https://pglite.dev",

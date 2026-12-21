@@ -1,5 +1,16 @@
 # @electric-sql/pglite-pgvector
 
+## 0.2.0
+
+### Minor Changes
+
+- 1e0ca02: Upgrade pgvector to v1.0.0
+
+### Patch Changes
+
+- Updated dependencies [ba29932]
+  - @electric-sql/pglite@0.6.4
+
 ## 0.1.3
 
 ### Patch Changes
