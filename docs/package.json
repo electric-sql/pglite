@@ -35,6 +35,12 @@
     "@electric-sql/pglite-pg_repack": "workspace:*",
     "@electric-sql/pglite-plpgsql-check": "workspace:*",
     "@uiw/codemirror-theme-github": "^4.23.0",
-    "dedent": "^1.5.3"
+    "dedent": "^1.5.3",
+    "@electric-sql/psql-websockets": "workspace:*",
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2"
   }
 }

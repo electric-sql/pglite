@@ -237,6 +237,10 @@ onMounted(async () => {
     margin-right: auto;
   }
 
+  .link-btn + .link-btn {
+    margin-top: 0.75rem;
+  }
+
   @media (min-width: 1000px) {
     .row {
       display: flex;
@@ -266,5 +270,7 @@ onMounted(async () => {
     </ClientOnly>
     <a class="link-btn" href="/repl">
       Try more extensions in the playground</a>
+    <a class="link-btn" href="/psql/">
+      Connect to a remote Postgres with psql</a>
   </div>
 </div>
