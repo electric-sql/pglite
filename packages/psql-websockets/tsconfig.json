@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@types/emscripten", "node"]
+  },
+  "include": ["src", "tests", "tsup.config.ts"]
+}

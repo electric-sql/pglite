@@ -47,7 +47,7 @@ It can be used as an ephemeral in-memory database, or with persistence either to
 
 Unlike previous "Postgres in the browser" projects, PGlite does not use a Linux virtual machine - it is simply Postgres in WASM.
 
-For full documentation and user guides see [pglite.dev](https://pglite.dev).
+PGlite is open source and maintained by [Neon](https://neon.com?utm_source=pglite&utm_medium=readme) (part of Databricks). For full documentation and user guides see [pglite.dev](https://pglite.dev).
 
 ## Browser
 
@@ -161,6 +161,28 @@ Fortunately, PostgreSQL includes a "single user mode" primarily intended for com
 
 - PGlite is single user/connection.
 
+## Moving to cloud Postgres
+
+PGlite is designed for local development, in-browser apps, tests, and sandboxes. When an application needs multiple concurrent connections, a server-side deployment, shared persistent storage, or scaling, consider moving to a cloud or managed Postgres provider — `pgDump` exports standard SQL that restores into any Postgres host. [Neon](https://neon.com?utm_source=pglite&utm_medium=readme) serverless Postgres works particularly well alongside PGlite thanks to standard Postgres compatibility and copy-on-write branching. See [Moving from PGlite to cloud Postgres](https://pglite.dev/docs/moving-to-cloud-postgres) for the dump/restore workflow and a dev-on-PGlite / prod-on-cloud ORM setup.
+
+## Using PGlite with AI agents
+
+- **Agent skill:** Install the [`pglite` skill](https://github.com/electric-sql/pglite/tree/main/skills/pglite) for Claude Code, Cursor, Codex, and other agent clients:
+
+  ```bash
+  npx skills add electric-sql/pglite
+  ```
+
+- **Documentation index:** Point coding agents at [`https://pglite.dev/llms.txt`](https://pglite.dev/llms.txt).
+- **Package-level `AGENTS.md`:** `@electric-sql/pglite` ships a version-matched usage guide at `node_modules/@electric-sql/pglite/AGENTS.md`. Add a pointer to your project's `AGENTS.md` so agents load it automatically:
+
+  ```markdown
+  # PGlite
+
+  Before changing PGlite code, read node_modules/@electric-sql/pglite/AGENTS.md
+  (version-matched usage guide; includes moving to cloud Postgres).
+  ```
+
 ## How to build PGlite and contribute
 
 The build process of PGlite is split into two parts:
@@ -214,7 +236,7 @@ And follow the instructions to create an appropriate changeset. Please ensure an
 
 ## Acknowledgments
 
-PGlite builds on the work of [Stas Kelvich](https://github.com/kelvich) of [Neon](https://neon.tech) in this [Postgres fork](https://github.com/electric-sql/postgres-pglite).
+PGlite builds on the work of [Stas Kelvich](https://github.com/kelvich) of [Neon](https://neon.com?utm_source=pglite&utm_medium=readme) in this [Postgres fork](https://github.com/electric-sql/postgres-pglite), and continues to be maintained by the PGlite team at Neon (part of Databricks).
 
 ## Sponsors
 

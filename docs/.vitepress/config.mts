@@ -80,6 +80,7 @@ export default defineConfig({
       { text: 'About', link: '/docs/about' },
       { text: 'Docs', link: '/docs/' },
       { text: 'REPL', link: '/repl/' },
+      { text: 'psql', link: '/psql/' },
       { text: 'Electric', link: 'https://www.electric.ax' },
       {
         text: 'GitHub',
@@ -120,6 +121,10 @@ export default defineConfig({
           { text: 'REPL Component', link: '/docs/repl' },
           { text: 'ORMs, Query Builders, Clients', link: '/docs/orm-support' },
           { text: 'Sync using Postgres Sync', link: '/docs/sync' },
+          {
+            text: 'Moving to Cloud Postgres',
+            link: '/docs/moving-to-cloud-postgres',
+          },
           { text: 'PGlite Socket', link: '/docs/pglite-socket' },
           {
             text: 'PGlite tools',
