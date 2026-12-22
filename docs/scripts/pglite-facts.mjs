@@ -1,7 +1,7 @@
-// Measures the installed PGlite and writes lib/pglite-facts.json: its version,
-// the Postgres major version it runs, and its runtime's gzipped size. The site
-// states these numbers, so they follow the package instead of going stale.
-// `--check` fails when the committed file no longer matches (CI runs it).
+// Measures the workspace's PGlite and writes lib/pglite-facts.json: its
+// version, the Postgres major version it runs, and its runtime's gzipped size.
+// The site states these numbers, so they follow the build it serves. `dev`,
+// `build` and `typecheck` run it first; the file is gitignored.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -41,24 +41,5 @@ const facts = {
 };
 const json = `${JSON.stringify(facts, null, 2)}\n`;
 
-/** Rounding slack: the measurement itself is deterministic. */
-const SIZE_TOLERANCE_MB = 0.05;
-
-if (process.argv.includes("--check")) {
-  const committed = JSON.parse(readFileSync(OUT, "utf-8"));
-  const matches =
-    committed.version === facts.version &&
-    committed.postgresMajor === facts.postgresMajor &&
-    Math.abs(committed.gzippedMb - facts.gzippedMb) <= SIZE_TOLERANCE_MB;
-  if (matches) {
-    process.stdout.write(`${OUT} matches PGlite ${version}.\n`);
-  } else {
-    process.stderr.write(
-      `${OUT} is stale for PGlite ${version} (measured ${JSON.stringify(facts)}). Run \`pnpm facts\` and commit it.\n`
-    );
-    process.exitCode = 1;
-  }
-} else {
-  writeFileSync(OUT, json);
-  process.stdout.write(`Wrote ${OUT}: ${JSON.stringify(facts)}\n`);
-}
+writeFileSync(OUT, json);
+process.stdout.write(`Wrote ${OUT}: ${JSON.stringify(facts)}\n`);

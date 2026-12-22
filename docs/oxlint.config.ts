@@ -9,11 +9,11 @@ export default defineConfig({
   extends: [core, react, next, shadcn],
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
-    // Copied from the pglite repo by `pnpm sync:extensions`.
+    // The catalog keeps the VitePress copy's formatting; the loaders are generated.
     "lib/extensions-data.ts",
     "lib/extension-loaders.ts",
-    // PGlite's own examples and benchmark, and the PGlite build that
-    // `pnpm copy:pglite` copies next to them.
+    // PGlite's examples and benchmark, and the PGlite build they load,
+    // copied from the workspace by `pnpm copy:pglite`.
     "public/examples/**",
     "public/benchmark/**",
     "public/dist/**",

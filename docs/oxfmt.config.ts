@@ -5,12 +5,13 @@ export default defineConfig({
   ...ultracite,
   ignorePatterns: [
     ...(ultracite.ignorePatterns ?? []),
-    // Copied from the pglite repo by `pnpm sync:extensions`, byte for byte.
+    // The catalog keeps the VitePress copy's formatting; the loaders are
+    // generated, and the facts are measured at build time.
     "lib/extensions-data.ts",
     "lib/extension-loaders.ts",
     "lib/pglite-facts.json",
-    // PGlite's own examples and benchmark, and the PGlite build that
-    // `pnpm copy:pglite` copies next to them.
+    // PGlite's examples and benchmark, and the PGlite build they load,
+    // copied from the workspace by `pnpm copy:pglite`.
     "public/examples/**",
     "public/benchmark/**",
     "public/dist/**",

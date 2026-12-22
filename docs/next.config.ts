@@ -35,9 +35,9 @@ const OLD_IMAGES = [
 ] as const;
 
 /**
- * The HTML examples and benchmark runners are synced from the pglite repo
- * into `public/` by `pnpm sync:examples`. The PGlite build they load is
- * copied there from node_modules before every build.
+ * The HTML examples, the benchmark runners and the PGlite build they load
+ * are copied into `public/` from the workspace before every build, by
+ * `scripts/copy-pglite-build.mjs`.
  */
 const DEMO_HEADERS = [
   {

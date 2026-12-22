@@ -61,19 +61,16 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 
-# the pglite checkout CI reads the catalog from
-/.pglite/
-
-# the PGlite build the examples and benchmark load, copied from node_modules
-# by scripts/copy-pglite-build.mjs
+# PGlite's examples, the benchmark runners and the PGlite build they load,
+# copied from the workspace by scripts/copy-pglite-build.mjs
 /public/dist/
-/public/examples/pglite-tools/
-/public/examples/pglite-repl/
-/public/benchmark/pglite/
-/public/benchmark/wa-sqlite/
-/public/benchmark/comlink.mjs
+/public/examples/
+/public/benchmark/
 /public/pglite.wasm
 /public/pglite.data
 /public/pglite.js
 /public/initdb.wasm
 /public/initdb.js
+
+# measured from the workspace's PGlite by scripts/pglite-facts.mjs
+/lib/pglite-facts.json

@@ -155,9 +155,6 @@ importers:
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.5.0
-      wa-sqlite:
-        specifier: github:rhashimoto/wa-sqlite#v0.9.14
-        version: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/6dbe4f044502a7a285e815896f56304a808fe25b
       zod:
         specifier: ^4.6.7
         version: 4.6.7
