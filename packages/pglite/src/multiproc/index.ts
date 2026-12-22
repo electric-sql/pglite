@@ -63,6 +63,7 @@ import {
   type Files,
   type Platform,
   type ProcessWorker,
+  type WebSocketUrl,
 } from './platform.js'
 import webPlatform from './web.js'
 import {
@@ -95,6 +96,18 @@ export interface WorkerPostmasterOptions extends MemoryOptions {
   startParams?: string[]
   /** Called with every line the server logs */
   onLog?: (line: string) => void
+  /**
+   * Browsers: a process that connects to another host (a subscription,
+   * dblink, postgres_fdw...) does so through a WebSocket, as a page cannot
+   * open TCP connections. This is the address of a WebSocket that forwards
+   * the bytes to that host as they are: one address for all hosts, or a
+   * function that gives it for a host and port. Default:
+   * `wss://<host>/v2`, which is where Neon has such a WebSocket.
+   *
+   * Postgres does not encrypt the connection itself (use `sslmode=disable`
+   * in connection strings): that is up to the WebSocket, with `wss://`.
+   */
+  webSocketUrl?: WebSocketUrl
   /**
    * Node.js: directory where the files of the installation are unpacked. Default: a
    * directory under the temporary directory of the system, shared by all
@@ -421,7 +434,9 @@ export class WorkerPostmaster implements AsyncDisposable {
   /** A process connects to another host (dblink, postgres_fdw...) */
   #connectOut(conn: number, host: string, port: number) {
     const pipe = this.#kernel.remote(conn)
-    const disconnect = this.#platform.connectOut(pipe, host, port)
+    const disconnect = this.#platform.connectOut(pipe, host, port, {
+      webSocketUrl: this.#options.webSocketUrl,
+    })
     this.#outgoing.add(disconnect)
     void pipe.released.then(() => this.#outgoing.delete(disconnect))
   }

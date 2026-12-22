@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+  <head>
+    <title>PGlite Multi-instance: Logical Replication</title>
+    <link rel="stylesheet" href="../styles.css" />
+    <style>
+      label {
+        display: block;
+        margin: 0.75rem 0 0.25rem;
+        font-weight: 600;
+      }
+      input,
+      textarea {
+        width: 100%;
+        max-width: 60rem;
+        box-sizing: border-box;
+        font-family: ui-monospace, Menlo, Monaco, monospace;
+        font-size: 13px;
+        padding: 0.4rem;
+      }
+      button {
+        margin: 0.75rem 0.5rem 0 0;
+        padding: 0.4rem 0.9rem;
+      }
+      #log {
+        width: auto;
+        max-width: 60rem;
+        margin-top: 1rem;
+        padding: 0.75rem;
+        white-space: pre-wrap;
+        background: #f4f4f4;
+        min-height: 8rem;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "@electric-sql/pglite/multiproc": "../../dist/multiproc/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <h1>PGlite Multi-instance: Logical Replication</h1>
+    <p>
+      A Postgres server in this page subscribes to a publication of a remote
+      server. The connection goes through a WebSocket. On the remote server,
+      once (<code>wal_level</code> has to be <code>logical</code>):
+    </p>
+    <pre>
+CREATE TABLE test (id int PRIMARY KEY, name text);
+CREATE PUBLICATION pglite_pub FOR TABLE test;</pre
+    >
+
+    <label for="connection">Connection string of the remote server</label>
+    <input
+      id="connection"
+      type="password"
+      autocomplete="off"
+      placeholder="postgresql://user:password@host/database"
+    />
+
+    <label for="websocket">WebSocket URL (optional)</label>
+    <input id="websocket" placeholder="wss://<host>/v2" />
+    <small>
+      Default: <code>wss://&lt;host&gt;/v2</code>, which works for Neon (use the
+      direct host, not the pooled one). Other servers need a WebSocket proxy.
+    </small>
+
+    <label for="publication">Publication</label>
+    <input id="publication" value="pglite_pub" />
+
+    <label for="ddl">Tables, created here before subscribing</label>
+    <textarea id="ddl" rows="2">
+CREATE TABLE IF NOT EXISTS test (id int PRIMARY KEY, name text);</textarea
+    >
+
+    <div>
+      <button id="subscribe" disabled>Subscribe</button>
+      <button id="drop" disabled>Drop subscription</button>
+    </div>
+    <small>
+      Subscribing creates a replication slot on the remote server. It stays
+      there, and keeps WAL, until you drop the subscription: do so before
+      closing the page.
+    </small>
+
+    <label for="query">Query the database in this page</label>
+    <input id="query" value="SELECT * FROM test ORDER BY id;" />
+    <div><button id="run" disabled>Run</button></div>
+
+    <div id="log"></div>
+
+    <script type="module">
+      import { WorkerPostmaster } from '@electric-sql/pglite/multiproc'
+
+      const $ = (id) => document.getElementById(id)
+      const log = (...lines) => {
+        $('log').textContent += lines.join('\n') + '\n'
+        window.scrollTo(0, document.body.scrollHeight)
+      }
+      const literal = (text) => `'${text.replaceAll("'", "''")}'`
+      // a value of a libpq connection string
+      const quoted = (text) =>
+        `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
+
+      const SUBSCRIPTION = 'pglite_sub'
+      // (the database in this page is new every time: so is the slot)
+      const slot = `pglite_${Math.random().toString(36).slice(2, 10)}`
+
+      log('Starting...')
+      const postmaster = await WorkerPostmaster.create('memory://', {
+        // where the WebSocket to a host is: asked at every connection
+        webSocketUrl: (host) =>
+          $('websocket').value.trim() || `wss://${host}/v2`,
+        // what the replication processes say
+        onLog: (line) => log(`  [postgres] ${line}`),
+      })
+      const db = await postmaster.createSession()
+      // (a failed statement would be logged, with the password)
+      await db.exec("SET log_min_error_statement = 'panic'")
+      log('Ready.')
+      $('subscribe').disabled = $('run').disabled = false
+
+      const attempt = async (what, action) => {
+        try {
+          await action()
+        } catch (e) {
+          log(`${what} failed: ${e.message}`, e.detail ?? '')
+        }
+      }
+
+      $('subscribe').onclick = () =>
+        attempt('Subscribing', async () => {
+          const url = new URL($('connection').value.trim())
+          const connection = [
+            `host=${quoted(url.hostname)}`,
+            `port=${url.port || 5432}`,
+            `user=${quoted(decodeURIComponent(url.username))}`,
+            `password=${quoted(decodeURIComponent(url.password))}`,
+            `dbname=${quoted(decodeURIComponent(url.pathname.slice(1)))}`,
+            // encryption is up to the WebSocket (wss://)
+            'sslmode=disable',
+          ].join(' ')
+          await db.exec($('ddl').value)
+          log(`Subscribing to ${url.hostname}, slot ${slot}...`)
+          await db.exec(
+            `CREATE SUBSCRIPTION ${SUBSCRIPTION}
+               CONNECTION ${literal(connection)}
+               PUBLICATION ${$('publication').value.trim()}
+               WITH (slot_name = ${literal(slot)})`,
+          )
+          log('Subscribed. Changes on the remote server arrive here.')
+          $('subscribe').disabled = true
+          $('drop').disabled = false
+        })
+
+      $('drop').onclick = () =>
+        attempt('Dropping the subscription', async () => {
+          await db.exec(`DROP SUBSCRIPTION ${SUBSCRIPTION}`)
+          log('Dropped the subscription and its slot on the remote server.')
+          $('subscribe').disabled = false
+          $('drop').disabled = true
+        })
+
+      $('run').onclick = () =>
+        attempt('The query', async () => {
+          const { rows } = await db.query($('query').value)
+          log(`${rows.length} rows`, ...rows.map((row) => JSON.stringify(row)))
+        })
+
+      // Try more in the console
+      Object.assign(window, { postmaster, db })
+    </script>
+  </body>
+</html>

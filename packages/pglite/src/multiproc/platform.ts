@@ -28,6 +28,14 @@ export interface Files {
   read(path: string): Promise<string>
 }
 
+/** Where a WebSocket that forwards the bytes to host:port is */
+export type WebSocketUrl = string | ((host: string, port: number) => string)
+
+export interface ConnectOutOptions {
+  /** Browsers: see `webSocketUrl` of WorkerPostmasterOptions */
+  webSocketUrl?: WebSocketUrl
+}
+
 export interface Platform {
   /** Postgres: pglite-multi.wasm */
   loadModule(): Promise<WebAssembly.Module>
@@ -48,7 +56,12 @@ export interface Platform {
    * connection and a real socket.
    * @returns a function that closes the socket
    */
-  connectOut(pipe: RemotePipe, host: string, port: number): () => void
+  connectOut(
+    pipe: RemotePipe,
+    host: string,
+    port: number,
+    options: ConnectOutOptions,
+  ): () => void
 }
 
 /** Files in a SharedVolume */

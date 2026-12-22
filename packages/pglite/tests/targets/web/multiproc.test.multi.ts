@@ -317,7 +317,7 @@ describe.each(names)('multi-process in %s', (name) => {
     expect(result).toEqual([{ n: 2 }])
   })
 
-  it('cannot connect to another host', async () => {
+  it('says when it cannot connect to another host', async () => {
     const message = await page.evaluate(async () => {
       const { pm } = globalThis as any
       const db = await pm.createSession()
@@ -329,7 +329,8 @@ describe.each(names)('multi-process in %s', (name) => {
       return error
     })
     expect(message).toMatch(/could not establish connection/)
-    expect(message).toMatch(/unreachable/i)
+    // (through a WebSocket: wss://127.0.0.1/v2 by default, and there is none)
+    expect(message).toMatch(/refused/i)
   })
 
   it('starts in a worker', async () => {

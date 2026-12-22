@@ -486,8 +486,13 @@ mode, and Postgres' TAP tests were not run.
 - **Node.js 24+ and browsers.** No Bun or Deno support.
 - **On disk (Node.js) or in memory only:** no IndexedDB or OPFS storage, so in a
   browser the database is gone with the page.
-- **In a browser, no connections to other hosts** (`dblink`, `postgres_fdw`,
-  subscriptions): there are no TCP sockets. They fail as "unreachable".
+- **In a browser, connections to other hosts go through a WebSocket** (`dblink`,
+  `postgres_fdw`, subscriptions), as a page has no TCP sockets. Something has to
+  forward the bytes between that WebSocket and the host: the `webSocketUrl`
+  option says where, by default `wss://<host>/v2` (Neon). Postgres itself does
+  not encrypt such a connection (`sslmode=disable`), the WebSocket has to
+  (`wss://`). Subscribing to a local Postgres 19 through a proxy works, see
+  `examples/multi/replication.html`; Neon has not been tried.
 - **In a browser, stopping a busy worker can take 2 seconds:** Chromium waits that
   long before it ends a thread by force. It only matters after `SIGKILL`;
   processes normally end by themselves.

@@ -2,8 +2,17 @@
 import { untar, DIRTYPE, LNKTYPE, REGTYPE } from 'tinytar'
 import { unzip } from '../fs/tarUtils.js'
 import { S_IFDIR, S_IFREG, SharedVolume } from '../fs/shared-memfs/volume.js'
-import { CONNECT_NETUNREACH } from './kernel.js'
-import { VolumeFiles, type Platform } from './platform.js'
+import {
+  CONNECT_FAILED,
+  CONNECT_OK,
+  CONNECT_REFUSED,
+  type RemotePipe,
+} from './kernel.js'
+import {
+  VolumeFiles,
+  type ConnectOutOptions,
+  type Platform,
+} from './platform.js'
 import type { WebWorkerMessage } from './shared.js'
 
 async function download(url: URL): Promise<Response> {
@@ -130,15 +139,93 @@ const platform: Platform = {
     return { terminate, gone }
   },
 
-  connectOut(pipe) {
-    // there are no sockets
-    pipe.setConnectStatus(CONNECT_NETUNREACH)
+  connectOut,
+}
+
+/**
+ * A process connects to another host. A page cannot open TCP connections:
+ * the bytes go through a WebSocket that forwards them to that host. The
+ * WebSocket lives here and not in the worker, which does not return to its
+ * event loop while Postgres runs.
+ */
+function connectOut(
+  pipe: RemotePipe,
+  host: string,
+  port: number,
+  { webSocketUrl = (host) => `wss://${host}/v2` }: ConnectOutOptions,
+) {
+  let socket: WebSocket
+  try {
+    socket = new WebSocket(
+      typeof webSocketUrl === 'string'
+        ? webSocketUrl
+        : webSocketUrl(host, port),
+    )
+  } catch {
+    // not an address of a WebSocket
+    pipe.setConnectStatus(CONNECT_FAILED)
     pipe.onActivity = () => {
       if (pipe.clientClosed) pipe.release()
     }
     pipe.watch()
     return () => {}
-  },
+  }
+  socket.binaryType = 'arraybuffer'
+  // received from the other host, not yet taken by the process
+  const incoming: Uint8Array[] = []
+  let ended = false
+  let connected = false
+
+  const pump = () => {
+    // (read before looking: nothing is sent after the process closed)
+    const closed = pipe.clientClosed
+    // process -> host
+    if (connected && !ended) {
+      for (let chunk; (chunk = pipe.read()); ) socket.send(chunk)
+    }
+    if (closed) {
+      // the process closed its socket: what it sent last still goes out
+      socket.close()
+      pipe.release()
+      return
+    }
+    if (!connected) return
+    // host -> process, as fast as the process reads (a WebSocket cannot be
+    // told to wait: the rest stays here)
+    while (incoming.length > 0) {
+      const n = pipe.write(incoming[0])
+      if (n < incoming[0].length) {
+        incoming[0] = incoming[0].subarray(n)
+        break
+      }
+      incoming.shift()
+    }
+    if (incoming.length === 0 && ended) pipe.close()
+  }
+
+  socket.onopen = () => {
+    connected = true
+    pipe.setConnectStatus(CONNECT_OK)
+    pump()
+  }
+  socket.onmessage = ({ data }) => {
+    incoming.push(
+      typeof data === 'string'
+        ? new TextEncoder().encode(data)
+        : new Uint8Array(data as ArrayBuffer),
+    )
+    pump()
+  }
+  socket.onclose = () => {
+    // (a browser does not say why a WebSocket could not be opened)
+    if (!connected) pipe.setConnectStatus(CONNECT_REFUSED)
+    // what was received before is still for the process to read
+    ended = true
+    if (connected) pump()
+  }
+  pipe.onActivity = pump
+  pipe.watch()
+  return () => socket.close()
 }
 
 export default platform
