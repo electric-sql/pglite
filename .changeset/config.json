@@ -11,6 +11,7 @@
   "updateInternalDependencies": "patch",
   "ignore": [
     "benchmark",
+    "pglite.dev",
     "pglite-react-example",
     "pglite-unixsocket-example"
   ],

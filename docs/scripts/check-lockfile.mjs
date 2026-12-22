@@ -3,6 +3,7 @@
 // proxy keep the proxy host in tarball URLs, and that host doesn't resolve
 // for anyone else.
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const ALLOWED_HOSTS = new Set([
   "codeload.github.com",
@@ -12,7 +13,9 @@ const ALLOWED_HOSTS = new Set([
 const TARBALL_PATTERN = /tarball:\s*https?:\/\/(?<host>[^/\s,}]+)/gu;
 const PROXY_PATTERN = /https?:\/\/(?<host>[^/\s,}'"]*proxy[^/\s,}'"]*)/gu;
 
-const lockfile = readFileSync("pnpm-lock.yaml", "utf-8");
+/** The workspace's one lockfile, at the repo root. */
+const LOCKFILE = path.join(import.meta.dirname, "..", "..", "pnpm-lock.yaml");
+const lockfile = readFileSync(LOCKFILE, "utf-8");
 const offending = new Set();
 
 for (const pattern of [TARBALL_PATTERN, PROXY_PATTERN]) {

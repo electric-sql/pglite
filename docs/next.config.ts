@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { createMDX } from "fumadocs-mdx/next";
 import type { NextConfig } from "next";
 
@@ -5,6 +7,9 @@ import { DISCOVERY_LINK, DISCOVERY_LINK_SOURCES } from "./lib/discovery-links";
 import { MOVED_PAGES } from "./lib/moved-pages";
 
 const withMDX = createMDX();
+
+/** This site lives in `docs/` of the pglite repo. */
+const workspaceRoot = path.resolve(process.cwd(), "..");
 
 /**
  * Images the VitePress site served from `docs/public/img`. Other sites and
@@ -74,6 +79,9 @@ const nextConfig: NextConfig = {
       })),
       ...DEMO_HEADERS,
     ]),
+  // The pglite repo's workspace root, so builds and the Netlify function
+  // trace the workspace packages the site links to.
+  outputFileTracingRoot: workspaceRoot,
   reactStrictMode: true,
   redirects: () =>
     Promise.resolve([
@@ -127,6 +135,7 @@ const nextConfig: NextConfig = {
       // Extension packages import these behind a Node check; the browser never runs that code.
       "fs/promises": { browser: "./lib/shims/empty.js" },
     },
+    root: workspaceRoot,
   },
 };
 
