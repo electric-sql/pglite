@@ -631,7 +631,7 @@ export const EXTENSIONS: Extension[] = [
       *Follow this issue for the status: https://github.com/electric-sql/pglite/issues/916
     `,
     shortDescription: 'Storing, indexing, and querying geospatial data.',
-    docs: 'postgis.net',
+    docs: 'https://postgis.net',
     tags: ['postgres extension', 'external'],
     importPath: '@electric-sql/pglite-postgis',
     importName: 'postgis',
