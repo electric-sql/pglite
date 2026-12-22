@@ -1,0 +1,33 @@
+{
+  "title": "Documentation",
+  "pages": [
+    "---Get started---",
+    "index",
+    "about",
+    "bundler-support",
+    "upgrade",
+    "agents",
+    "---Guides---",
+    "live-queries",
+    "filesystems",
+    "multi-tab-worker",
+    "framework-hooks",
+    "orm-support",
+    "sync",
+    "pglite-socket",
+    "prepopulatedfs",
+    "localesupport",
+    "---Reference---",
+    "api",
+    "extensions",
+    "---Tools---",
+    "pglite-tools",
+    "repl",
+    "[REPL playground](/repl)",
+    "---More---",
+    "benchmarks",
+    "examples",
+    "debugging",
+    "videos"
+  ]
+}

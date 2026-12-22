@@ -1,0 +1,79 @@
+# dependencies
+node_modules/
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+dist/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+
+# vercel
+.vercel
+
+# netlify (local builds)
+.netlify
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# local tool state
+.isaac/
+
+# copybook
+.copybook/
+
+# fumadocs
+.source/
+
+# shadcn registry output
+/public/r/
+
+# local screenshots and helpers
+/.local/
+
+# playwright
+/test-results/
+/playwright-report/
+
+# the pglite checkout CI reads the catalog from
+/.pglite/
+
+# the PGlite build the examples and benchmark load, copied from node_modules
+# by scripts/copy-pglite-build.mjs
+/public/dist/
+/public/examples/pglite-tools/
+/public/examples/pglite-repl/
+/public/benchmark/pglite/
+/public/benchmark/wa-sqlite/
+/public/benchmark/comlink.mjs
+/public/pglite.wasm
+/public/pglite.data
+/public/pglite.js
+/public/initdb.wasm
+/public/initdb.js

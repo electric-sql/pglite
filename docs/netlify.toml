@@ -1,0 +1,16 @@
+# pglite.dev on Netlify.
+#
+# Netlify installs its Next.js adapter (@netlify/plugin-nextjs, OpenNext) for
+# Next.js sites and keeps it current, so there's no [[plugins]] block. Add one,
+# and the package, only to pin a version.
+# Node comes from .node-version. pnpm comes from package.json's
+# "packageManager" field, through Corepack.
+
+[build]
+# `pnpm build` copies the PGlite build into public/ (for /dist and the old
+# root-level pglite.* and initdb.* files) before `next build`. Keep it.
+command = "pnpm build"
+publish = ".next"
+
+[build.environment]
+NEXT_TELEMETRY_DISABLED = "1"
