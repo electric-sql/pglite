@@ -14,7 +14,5 @@ node_modules
 /patches/imports/*
 /patches/exports/pgcore.wasm-objdump
 
-docs/.vitepress/dist
-docs/.vitepress/cache
 .neon
 .env.local
