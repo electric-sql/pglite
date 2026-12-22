@@ -146,15 +146,22 @@ for (const path of ["repl.html", "repl-idb.html"]) {
   });
 }
 
+/**
+ * `next start` redirects /benchmark and /benchmark/ to /benchmark/index.html.
+ * Netlify serves public/benchmark/index.html at /benchmark/ before the
+ * redirect runs. The runner's `<base href="/benchmark/">` makes both work.
+ */
+const BENCHMARK_RUNNER = /^\/benchmark\/(?:index\.html)?$/u;
+
 for (const { path, url } of [
-  { path: "/benchmark", url: "/benchmark/index.html" },
-  { path: "/benchmark/rtt.html", url: "/benchmark/rtt.html" },
+  { path: "/benchmark", url: BENCHMARK_RUNNER },
+  { path: "/benchmark/rtt.html", url: /^\/benchmark\/rtt\.html$/u },
 ]) {
   test(`benchmark ${path} runs every configuration`, async ({ page }) => {
     test.setTimeout(300_000);
     const errors = watchForErrors(page);
     await page.goto(path);
-    expect(new URL(page.url()).pathname).toBe(url);
+    expect(new URL(page.url()).pathname).toMatch(url);
     const start = page.getByRole("button", { name: "Start" });
     await start.click();
     await expect(start).toBeDisabled();
@@ -176,7 +183,7 @@ for (const { path, url } of [
 
 test("/benchmark/ lands on the runner", async ({ page }) => {
   await page.goto("/benchmark/");
-  expect(new URL(page.url()).pathname).toBe("/benchmark/index.html");
+  expect(new URL(page.url()).pathname).toMatch(BENCHMARK_RUNNER);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "PGlite benchmarks"
   );
