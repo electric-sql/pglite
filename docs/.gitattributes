@@ -1,2 +1,0 @@
-# Benchmark data synced from the pglite repo by `pnpm sync:examples`.
-public/benchmark/*.sql -diff linguist-generated
