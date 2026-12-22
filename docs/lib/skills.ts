@@ -7,11 +7,13 @@ import { zipSync } from "fflate";
 import type { Zippable } from "fflate";
 
 /**
- * Agent skills that ship with the site, from `skills/<name>/`. Each has a
- * SKILL.md with `name` and `description` frontmatter, and may have more
- * files beside it. The routes under /.well-known/ serve them at build time.
+ * Agent skills that ship with the site, from the pglite repo's
+ * `skills/<name>/` (the same files `npx skills add electric-sql/pglite`
+ * installs). Each has a SKILL.md with `name` and `description` frontmatter,
+ * and may have more files beside it. The routes under /.well-known/ serve
+ * them at build time.
  */
-const SKILLS_DIR = path.join(process.cwd(), "skills");
+const SKILLS_DIR = path.join(process.cwd(), "..", "skills");
 const FRONTMATTER = /^---\n(?<body>[\s\S]*?)\n---\n/u;
 
 export interface Skill {

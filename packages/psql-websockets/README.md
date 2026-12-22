@@ -11,8 +11,9 @@ for example Neon at `wss://<host>/v2`.
 
 ## Try it
 
-The [PGlite website](../../docs/psql) has a page that uses this package. With all packages built, run
-`pnpm -C docs dev` and open `/psql/`. Fill in the address of the WebSocket and a connection string.
+The old VitePress docs had a browser playground for this package at `/psql/` (`docs/psql`, from #1297). The
+new pglite.dev site doesn't include it, and `/psql` redirects to the REPL. The playground's code is in the
+repo's history before #1326.
 
 `psql.js` and `psql.wasm` need to be in `./release`. They are built by `pnpm wasm:build` in the
 root of the repository. If you already have a WASM build, `pnpm wasm:copy-psql` is enough.
