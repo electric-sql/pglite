@@ -14,6 +14,28 @@ test("the hero terminal runs real SQL", async ({ page }) => {
   await expect(page.getByText("(1 row)")).toContainText("42");
 });
 
+for (const path of ["/", "/docs/about"]) {
+  test(`${path} loads its styles and scripts`, async ({ baseURL, page }) => {
+    const { origin } = new URL(baseURL ?? "http://localhost");
+    const failed: string[] = [];
+    const loaded = new Set<string>();
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.origin !== origin) {
+        return;
+      }
+      if (response.status() >= 400) {
+        failed.push(`${response.status()} ${url.pathname}`);
+      } else if (url.pathname.startsWith("/_next/static/")) {
+        loaded.add(url.pathname.split(".").pop() ?? "");
+      }
+    });
+    await page.goto(path, { waitUntil: "networkidle" });
+    expect(failed).toEqual([]);
+    expect([...loaded]).toEqual(expect.arrayContaining(["css", "js"]));
+  });
+}
+
 test("the REPL starts with many extensions on", async ({ page }) => {
   const enabled = [
     "pgvector",

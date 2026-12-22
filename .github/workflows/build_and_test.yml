@@ -598,6 +598,16 @@ jobs:
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
+          # The home page's first stylesheet and script, from .next/static.
+          assets=$(curl -fsS "$DEPLOY_URL/" | grep -oE '/_next/static/[^"]+\.(css|js)' | sort -u)
+          for ext in css js; do
+            asset=$(echo "$assets" | grep -m1 "\.$ext$" || true)
+            if [ -z "$asset" ]; then
+              echo "::error::The home page links no .$ext file from /_next/static"
+              exit 1
+            fi
+            curl -fsS -o /dev/null -w "%{http_code} %{content_type} $asset\n" "$DEPLOY_URL$asset"
+          done
           pnpm check:links "$DEPLOY_URL"
           pnpm check:agents "$DEPLOY_URL"
 
