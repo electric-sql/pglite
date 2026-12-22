@@ -24,7 +24,7 @@
     "wasm:build:multi:debug": "DEBUG=true pnpm wasm:build:multi",
     "build:single": "pnpm wasm:build && pnpm ts:build",
     "build:multi": "pnpm wasm:build:multi && pnpm ts:build",
-    "build:all": "pnpm build:single && pnpm build:multi",
+    "build:all": "pnpm wasm:build && pnpm wasm:build:multi && pnpm ts:build",
     "check:exports": "pnpm -r --filter \"./packages/**\" --filter \"!@electric-sql/pglite-utils\" check:exports",
     "build:all:debug": "DEBUG=true pnpm build:all",
     "prepare": "husky",
