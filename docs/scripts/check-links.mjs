@@ -5,10 +5,14 @@
 //   pnpm start --port 3100 & pnpm check:links http://localhost:3100
 import { readFileSync } from "node:fs";
 
-const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/u, "");
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://pglite.dev";
-const HREF = /href="(?<href>\/[^"#?]*)(?:[#?][^"]*)?"/gu;
+import { base, builtSiteUrl, ownPath } from "./site.mjs";
+
+const HREF = /<(?:a|link)\b[^>]*?\shref="(?<href>[^"]*)"/gu;
 const LOC = /<loc>(?<loc>[^<]+)<\/loc>/gu;
+
+/** This site's path for a URL, without its query, or undefined for another site's. */
+const toOwnPath = ownPath(await builtSiteUrl());
+const pathOf = (href, from) => toOwnPath(href, from)?.replace(/\?.*$/u, "");
 
 const failures = [];
 /** One request per path, shared by everything that links to it. */
@@ -44,9 +48,15 @@ for (const [index, { ok, status }] of oldResults.entries()) {
 
 const sitemapResponse = await fetch(`${base}/sitemap.xml`);
 const sitemap = await sitemapResponse.text();
-const pages = [...sitemap.matchAll(LOC)].map(
-  (match) => match.groups.loc.replace(siteUrl, "") || "/"
-);
+const pages = [];
+for (const { groups } of sitemap.matchAll(LOC)) {
+  const page = pathOf(groups.loc);
+  if (page === undefined) {
+    failures.push(`the sitemap lists ${groups.loc}, which isn't on this site`);
+  } else {
+    pages.push(page);
+  }
+}
 
 const isChecked = (link) => !link.startsWith("/_next/");
 
@@ -56,8 +66,12 @@ const checkPage = async (page) => {
     return [`sitemap page ${page} answers ${status}`];
   }
   const links = [
-    ...new Set([...body.matchAll(HREF)].map((match) => match.groups.href)),
-  ].filter(isChecked);
+    ...new Set(
+      [...body.matchAll(HREF)].map((match) =>
+        pathOf(match.groups.href.replaceAll("&amp;", "&"), page)
+      )
+    ),
+  ].filter((link) => link !== undefined && isChecked(link));
   const targets = await Promise.all(links.map((link) => fetchPage(link)));
   return targets.flatMap((target, index) =>
     target.ok

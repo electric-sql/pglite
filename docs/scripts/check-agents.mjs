@@ -6,9 +6,12 @@
 /* oxlint-disable eslint/no-await-in-loop, unicorn/no-await-expression-member -- the checks run in order on purpose (MCP calls must follow initialize), and read best inline */
 import { createHash } from "node:crypto";
 
-const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/u, "");
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://pglite.dev";
-const local = (url) => url.replace(siteUrl, base);
+import { base, builtSiteUrl, ownPath } from "./site.mjs";
+
+/** The URL the site was built for, which its absolute links use. */
+const siteUrl = await builtSiteUrl();
+/** This site's path for a URL, or undefined for another site's. */
+const toOwnPath = ownPath(siteUrl);
 
 const failures = [];
 const passes = [];
@@ -41,7 +44,7 @@ const markdownLinks = [
       (match) => match[0]
     )
   ),
-].filter((url) => url.startsWith(siteUrl));
+].filter((url) => toOwnPath(url) !== undefined);
 check(
   "llms.txt links Markdown pages",
   markdownLinks.length > 20,
@@ -49,7 +52,7 @@ check(
 );
 const linked = await Promise.all(
   markdownLinks.map(async (url) => {
-    const path = local(url).replace(base, "");
+    const path = toOwnPath(url);
     return { path, response: await get(path) };
   })
 );
@@ -120,10 +123,12 @@ check(
   catalog.type.startsWith("application/ai-catalog+json")
 );
 for (const entry of JSON.parse(catalog.text).entries ?? []) {
-  const response = await get(local(entry.url).replace(base, ""));
+  const entryPath = toOwnPath(entry.url);
+  const response = entryPath === undefined ? undefined : await get(entryPath);
   check(
     `AI catalog entry ${entry.identifier} answers`,
-    response.status === 200
+    response?.status === 200,
+    entryPath === undefined ? `${entry.url} isn't on this site` : ""
   );
 }
 const home = await get("/");
