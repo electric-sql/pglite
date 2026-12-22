@@ -535,8 +535,11 @@ jobs:
 
       # The build above made the Next.js server function and the proxy's edge
       # function in docs/.netlify; this uploads them with the static files.
-      # On main it publishes pglite.dev, unless someone locked publishing in
-      # Netlify (to hold a rollback), when it leaves a draft instead.
+      # The static files (public/ and .next/static) are in docs/.netlify/static:
+      # the Next.js runtime only swaps them into the publish directory while
+      # `netlify build` runs, so a later `deploy --no-build` has to name them.
+      # Every deploy starts as a draft (or the PR's alias), and is checked
+      # below before main publishes it.
       - name: Deploy website to Netlify
         id: deploy
         if: env.HAS_NETLIFY == 'true'
@@ -548,18 +551,24 @@ jobs:
           ALIAS: ${{ steps.target.outputs.alias }}
           MESSAGE: ${{ github.event.pull_request.title || github.event.head_commit.message || github.sha }}
         run: |
-          if [ "$CONTEXT_NAME" = "production" ]; then
-            target="--prod-if-unlocked"
-          else
+          static="$GITHUB_WORKSPACE/docs/.netlify/static"
+          for file in _next/static examples/basic.html benchmark/index.html dist/pglite.wasm pglite.wasm; do
+            if [ ! -e "$static/$file" ]; then
+              echo "::error::$static/$file is missing, so the deploy would 404 on it"
+              exit 1
+            fi
+          done
+          target=""
+          if [ "$CONTEXT_NAME" != "production" ]; then
             target="--alias=$ALIAS"
           fi
           npx --yes "$NETLIFY_CLI" deploy --no-build --filter pglite.dev \
-            --site "$NETLIFY_SITE_ID" $target \
+            --site "$NETLIFY_SITE_ID" --dir "$static" $target \
             --message "${MESSAGE:0:200}" --json > /tmp/netlify-deploy.json
           node -e '
             const deploy = require("/tmp/netlify-deploy.json");
             console.log(`Deployed on ${deploy.deploy_url}`);
-            if (deploy.url) console.log(`Published on ${deploy.url}`);
+            require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `url=${deploy.deploy_url}\n`);
           '
         timeout-minutes: 15
 
@@ -582,6 +591,43 @@ jobs:
           body: |
             - Website preview: ${{ steps.target.outputs.url }}
           edit-mode: replace
+
+      - name: Check the deploy's old URLs, links and agent surface
+        if: steps.deploy.outcome == 'success'
+        working-directory: ./docs
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          pnpm check:links "$DEPLOY_URL"
+          pnpm check:agents "$DEPLOY_URL"
+
+      - name: Smoke, accessibility and example tests on the deploy
+        if: steps.deploy.outcome == 'success'
+        working-directory: ./docs
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ steps.deploy.outputs.url }}
+        run: pnpm test:e2e
+
+      # On main, publish the checked deploy to pglite.dev, unless someone
+      # locked publishing in Netlify (to hold a rollback). The files are
+      # already uploaded, so this only uploads what changed: nothing.
+      - name: Publish website to pglite.dev
+        if: steps.deploy.outcome == 'success' && steps.target.outputs.context == 'production'
+        shell: bash
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          MESSAGE: ${{ github.event.head_commit.message || github.sha }}
+        run: |
+          npx --yes "$NETLIFY_CLI" deploy --no-build --filter pglite.dev \
+            --site "$NETLIFY_SITE_ID" --dir "$GITHUB_WORKSPACE/docs/.netlify/static" \
+            --prod-if-unlocked --message "${MESSAGE:0:200}" --json > /tmp/netlify-publish.json
+          node -e '
+            const deploy = require("/tmp/netlify-publish.json");
+            console.log(`Deployed on ${deploy.deploy_url}`);
+            if (deploy.url) console.log(`Published on ${deploy.url}`);
+          '
+        timeout-minutes: 15
 
   changesets-release:
     if: github.event_name == 'push'

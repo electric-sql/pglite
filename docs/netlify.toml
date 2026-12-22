@@ -4,7 +4,12 @@
 # the repo root:
 #
 #   netlify build --filter pglite.dev
-#   netlify deploy --no-build --filter pglite.dev
+#   netlify deploy --no-build --filter pglite.dev --dir docs/.netlify/static
+#
+# The --dir matters. The Next.js adapter collects the static files (public/
+# and .next/static) in docs/.netlify/static, and swaps them into the publish
+# directory only while `netlify build` runs. Without --dir, a separate deploy
+# uploads .next itself, and every static file 404s.
 #
 # Paths here are relative to the repo root, the base directory in that
 # monorepo setup. Netlify adds its Next.js adapter (@netlify/plugin-nextjs,

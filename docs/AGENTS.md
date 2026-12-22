@@ -29,7 +29,7 @@ The same as Copybook (`neon-solutions/copybook`): Next.js 16 (App Router), Tailw
 
 ## Hosting
 
-- The repo's CI deploys the site to Netlify, in the `publish-website-with-demos` job of `.github/workflows/build_and_test.yml`. It runs `netlify build --filter pglite.dev` and `netlify deploy --no-build --filter pglite.dev` from the repo root. Pushes to `main` publish pglite.dev (unless publishing is locked in Netlify), and pull requests get a preview at `https://pr-<number>--pglite.netlify.app`.
+- The repo's CI deploys the site to Netlify, in the `publish-website-with-demos` job of `.github/workflows/build_and_test.yml`. It runs `netlify build --filter pglite.dev` and `netlify deploy --no-build --filter pglite.dev --dir docs/.netlify/static` from the repo root. Keep the `--dir`: the static files are only in the publish directory while `netlify build` runs, so without it every static file 404s. CI then runs `check:links`, `check:agents` and the Playwright suite against the deploy. Pull requests get a preview at `https://pr-<number>--pglite.netlify.app`. Pushes to `main` deploy a draft, check it, then publish pglite.dev (unless publishing is locked in Netlify).
 - `netlify.toml`'s paths are relative to the repo root, the base directory in that monorepo setup. Netlify's Next.js adapter installs itself, so don't add `@netlify/plugin-nextjs` unless you need to pin it.
 - Netlify runs `proxy.ts` before the `next.config.ts` redirects. A path that redirects must not be rewritten in the proxy.
 - The build command must stay `pnpm --filter pglite.dev build`, which runs the copy and facts scripts before `next build`. See "Examples and benchmark".
