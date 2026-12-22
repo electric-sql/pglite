@@ -270,4 +270,5 @@ onMounted(async () => {
     </ClientOnly>
     <a class="link-btn" href="/repl">
       Try more extensions in the playground</a>
+  </div>
 </div>
