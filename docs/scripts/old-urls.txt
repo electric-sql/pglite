@@ -16,6 +16,7 @@
 /docs/repl
 /docs/orm-support
 /docs/sync
+/docs/moving-to-cloud-postgres
 /docs/pglite-socket
 /docs/pglite-tools
 /docs/prepopulatedfs
@@ -77,3 +78,5 @@
 /pglite.js
 /initdb.wasm
 /initdb.js
+/psql
+/psql/

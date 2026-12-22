@@ -39,7 +39,7 @@ Path to the directory for storing the Postgres database. You can provide a URI s
 - `debug?: 1-5`<br /> the Postgres debug level. Logs are sent to the console.
 - `relaxedDurability?: boolean`<br /> Under relaxed durability mode, PGlite will not wait for flushes to storage to complete after each query before returning results. This is particularly useful when using the IndexedDB file system.
 - `fs?: Filesystem`<br /> The alternative to providing a dataDir with a filesystem prefix is to initialise a `Filesystem` yourself and provide it here. See [Filesystems](/docs/filesystems)
-- `loadDataDir?: Blob | File`<br /> A tarball of a PGlite `datadir` to load when the database starts. This should be a tarball produced from the related [`.dumpDataDir()`](#dumpdatadir) method.
+- `loadDataDir?: Blob | File`<br /> A tarball of a PGlite `datadir` to load when the database starts. This should be a tarball produced from the related [`.dumpDataDir()`](#dumpdatadir) method, or a tarball of a native PGDATA folder (compatible with v0.6.x, PG19)
 - `extensions?: Extensions`<br /> An object containing the extensions you wish to load.
 - `username?: string`<br /> The username of the user to connect to the database as. Permissions will be applied in the context of this user.
 - `database?: string`<br /> The database from the Postgres cluster within the `dataDir` to connect to.

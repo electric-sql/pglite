@@ -18,4 +18,7 @@ export const MOVED_PAGES = [
     destination: "/docs/framework-hooks/react",
     source: "/docs/framework-hooks",
   },
+  // The psql-in-the-browser page (#1297) didn't move over; the REPL is the
+  // closest thing here.
+  { destination: "/repl", source: "/psql" },
 ] as const;
