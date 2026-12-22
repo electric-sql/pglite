@@ -2,10 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import {
-  WorkerPostmaster,
-  type WorkerSession,
-} from '../dist/multiproc/index.js'
+import { WorkerPostmaster, type WorkerSession } from '../dist/index.js'
 
 /**
  * Multi-session PGlite where the postmaster and every backend run in a

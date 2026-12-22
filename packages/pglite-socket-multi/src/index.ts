@@ -2,7 +2,7 @@ import { createServer, type Server, type Socket } from 'net'
 import type {
   WorkerConnection,
   WorkerPostmaster,
-} from '@electric-sql/pglite/multiproc'
+} from '@electric-sql/pglite-multi'
 
 /**
  * How many clients can be connected at once by default.

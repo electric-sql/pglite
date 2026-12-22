@@ -2,12 +2,14 @@
 <html>
   <head>
     <title>PGlite Multi-instance Example</title>
-    <link rel="stylesheet" href="../styles.css" />
-    <script src="../utils.js"></script>
+    <link rel="stylesheet" href="../../pglite/examples/styles.css" />
+    <script src="../../pglite/examples/utils.js"></script>
     <script type="importmap">
       {
         "imports": {
-          "@electric-sql/pglite/multiproc": "../../dist/multiproc/index.js"
+          "@electric-sql/pglite-multi": "../dist/index.js",
+          "@electric-sql/pglite": "../../pglite/dist/index.js",
+          "@electric-sql/pglite/basefs": "../../pglite/dist/fs/base.js"
         }
       }
     </script>
@@ -16,13 +18,13 @@
     <h1>PGlite Multi-instance Example</h1>
     <div class="script-plus-log">
       <script type="module">
-        import { WorkerPostmaster } from '@electric-sql/pglite/multiproc'
+        import { WorkerPostmaster } from '@electric-sql/pglite-multi'
 
         console.log('Starting...')
 
         // A Postgres server in this page, with an in-memory database.
         // The page has to be cross-origin isolated: serve.json has the headers.
-        // In packages/pglite: npx serve -c examples/multi/serve.json
+        // In packages: npx serve -c pglite-multi/examples/serve.json
         const postmaster = await WorkerPostmaster.create('memory://')
 
         // Every session is a Postgres backend process, in a worker of its own

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Worker } from 'node:worker_threads'
-import { PGlite } from '../dist/index.js'
-import { SharedMemFS, SharedVolume } from '../dist/fs/shared-memfs/index.js'
+import { PGlite } from '@electric-sql/pglite'
+import { SharedMemFS, SharedVolume } from '../dist/index.js'
 
 const FILE = 0o100600
 const DIR = 0o040700

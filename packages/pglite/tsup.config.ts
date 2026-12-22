@@ -43,20 +43,11 @@ const entryPoints = [
   'src/fs/memfs2opfs.ts',
   'src/fs/memfs-frontend.ts',
   'src/fs/base.ts',
-  'src/fs/shared-memfs/index.ts',
   'src/templating.ts',
   'src/live/index.ts',
   'src/worker/index.ts',
   'src/node-postgres/index.ts',
 ]
-
-// Multi-process PGlite. Its WASM build is a separate one
-// (`pnpm wasm:build:multi`): without it, this part is left out.
-if (fs.existsSync(path.join(root, 'release', 'pglite-multi.js'))) {
-  for (const name of ['index', 'node', 'worker', 'worker-web']) {
-    entryPoints.push(`src/multiproc/${name}.ts`)
-  }
-}
 
 const contribDir = path.join(root, 'src', 'contrib')
 const contribFiles = await fs.promises.readdir(contribDir)

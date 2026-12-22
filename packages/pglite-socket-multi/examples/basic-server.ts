@@ -1,4 +1,4 @@
-import { WorkerPostmaster } from '@electric-sql/pglite/multiproc'
+import { WorkerPostmaster } from '@electric-sql/pglite-multi'
 import { PGLiteSocketMultiServer } from '../src'
 
 // The database lives in a directory on disk

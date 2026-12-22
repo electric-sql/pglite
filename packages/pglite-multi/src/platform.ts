@@ -2,7 +2,7 @@
  * What multi-process PGlite needs from where it runs: node.ts and web.ts
  * implement it, for Node.js and for browsers. The rest is the same for both.
  */
-import type { SharedVolume } from '../fs/shared-memfs/volume.js'
+import type { SharedVolume } from './shared-memfs/volume.js'
 import type { RemotePipe } from './kernel.js'
 import type { FileSource, LaunchDescriptor, WorkerRequest } from './shared.js'
 

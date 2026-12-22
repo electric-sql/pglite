@@ -1,4 +1,5 @@
 export * from './pglite.js'
+export { BasePGlite } from './base.js'
 export * from './interface.js'
 export { TransactionAbortedError } from './errors.js'
 export * as types from './types.js'

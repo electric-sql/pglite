@@ -1,5 +1,5 @@
 /**
- * Multi-process PGlite (Node.js): a Postgres server with a postmaster,
+ * Multi-process PGlite: a Postgres server with a postmaster,
  * where every session has a backend process of its own.
  *
  *   const postmaster = await WorkerPostmaster.create('./pgdata')
@@ -27,24 +27,19 @@
  * - A backend has a fixed amount of memory (`backendMemory`, 128 MB by
  *   default).
  */
-import { Mutex } from 'async-mutex'
-import { Parser as ProtocolParser, serialize } from '@electric-sql/pg-protocol'
 import {
-  BackendMessage,
-  BackendKeyDataMessage,
-  DatabaseError,
-  NoticeMessage,
-  NotificationResponseMessage,
-} from '@electric-sql/pg-protocol/messages'
+  BasePGlite,
+  Mutex,
+  PGlite,
+  messages,
+  protocol,
+  type DebugLevel,
+  type ExecProtocolOptions,
+  type ExecProtocolResult,
+  type Transaction,
+} from '@electric-sql/pglite'
+import { SharedMemFS } from './shared-memfs/index.js'
 import { pglUtils } from '@electric-sql/pglite-utils'
-import { BasePGlite } from '../base.js'
-import { PGlite } from '../pglite.js'
-import type {
-  DebugLevel,
-  ExecProtocolOptions,
-  ExecProtocolResult,
-  Transaction,
-} from '../interface.js'
 import {
   ClientPipe,
   Kernel,
@@ -57,7 +52,6 @@ import {
   type MemoryLayout,
   type MemoryOptions,
 } from './kernel.js'
-import { SharedMemFS } from '../fs/shared-memfs/index.js'
 import {
   VolumeFiles,
   type Files,
@@ -73,7 +67,24 @@ import {
   type WorkerRequest,
 } from './shared.js'
 
+// The classes of the wire protocol are those of @electric-sql/pglite, so an
+// error thrown here is an `instanceof` the `messages.DatabaseError` of there.
+const { Parser: ProtocolParser, serialize } = protocol
+const { DatabaseError, NoticeMessage, NotificationResponseMessage } = messages
+type BackendMessage = messages.BackendMessage
+type BackendKeyDataMessage = messages.BackendKeyDataMessage
+type DatabaseError = messages.DatabaseError
+type NoticeMessage = messages.NoticeMessage
+
 export type { MemoryOptions } from './kernel.js'
+export {
+  SharedMemFS,
+  SharedVolume,
+  VolumeError,
+  mountSharedVolume,
+  type SharedMemFSOptions,
+  type SharedVolumeOptions,
+} from './shared-memfs/index.js'
 
 export interface WorkerPostmasterOptions extends MemoryOptions {
   /**

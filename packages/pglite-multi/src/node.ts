@@ -39,7 +39,7 @@ const platform: Platform = {
   async loadModule() {
     return WebAssembly.compile(
       await fs.promises.readFile(
-        new URL('../../release/pglite-multi.wasm', import.meta.url),
+        new URL('../release/pglite-multi.wasm', import.meta.url),
       ),
     )
   },
@@ -47,7 +47,7 @@ const platform: Platform = {
   async installation(dir) {
     return new DirectoryFiles(
       await prepareRuntimeDir(
-        new URL('../../release/pglite-multi-fs.tar.gz', import.meta.url),
+        new URL('../release/pglite-multi-fs.tar.gz', import.meta.url),
         dir,
       ),
     )

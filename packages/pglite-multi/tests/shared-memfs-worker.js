@@ -1,7 +1,7 @@
 // A thread of the stress test in shared-memfs.test.ts: does random things to
 // the files in a SharedVolume until it is told to stop, or is killed.
 import { parentPort, workerData } from 'node:worker_threads'
-import { SharedVolume, VolumeError } from '../dist/fs/shared-memfs/index.js'
+import { SharedVolume, VolumeError } from '../dist/index.js'
 
 const { buffer, client, seed, stop, steps } = workerData
 const volume = new SharedVolume({ buffer, client })

@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { chromium, firefox, webkit, type Browser, type Page } from 'playwright'
 
 /**
- * Multi-process PGlite in browsers: `pnpm test:multi:web`. Which browsers
+ * Multi-process PGlite in browsers: `pnpm test:web`. Which browsers
  * can be chosen with BROWSERS=chromium,firefox,webkit.
  */
 const BROWSERS = { chromium, firefox, webkit }
@@ -14,13 +14,24 @@ const names = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(
   ',',
 ) as (keyof typeof BROWSERS)[]
 
-const root = path.resolve(import.meta.dirname, '../../..')
+// what is served: /multi/ is this package, /pglite/ is @electric-sql/pglite
+const ROOTS: Record<string, string> = {
+  multi: path.resolve(import.meta.dirname, '../dist'),
+  pglite: path.resolve(import.meta.dirname, '../../pglite/dist'),
+}
+// A page finds a package by its name with a bundler or an import map. Here
+// the server puts the addresses in, which also works in a worker (an import
+// map does not).
+const PACKAGES: [RegExp, string][] = [
+  [/(["'])@electric-sql\/pglite\/basefs\1/g, '/pglite/fs/base.js'],
+  [/(["'])@electric-sql\/pglite\1/g, '/pglite/index.js'],
+]
 const TYPES: Record<string, string> = {
   '.js': 'text/javascript',
   '.wasm': 'application/wasm',
 }
 
-/** Serves dist/; everything but /plain is cross-origin isolated */
+/** Serves the two packages; everything but /plain is cross-origin isolated */
 function serve(): Promise<http.Server> {
   const server = http.createServer((request, response) => {
     const { pathname } = new URL(request.url!, 'http://localhost')
@@ -41,14 +52,21 @@ function serve(): Promise<http.Server> {
       response.writeHead(200, headers).end(IN_WORKER)
       return
     }
-    const file = path.join(root, path.normalize(pathname))
-    if (!file.startsWith(path.join(root, 'dist/')) || !fs.existsSync(file)) {
+    const [, name, ...rest] = path.posix.normalize(pathname).split('/')
+    const file = path.join(ROOTS[name] ?? '', ...rest)
+    if (!(name in ROOTS) || !rest.length || !fs.existsSync(file)) {
       response.writeHead(404, headers).end()
       return
     }
     headers['Content-Type'] =
       TYPES[path.extname(file)] ?? 'application/octet-stream'
     response.writeHead(200, headers)
+    if (name === 'multi' && file.endsWith('.js')) {
+      let code = fs.readFileSync(file, 'utf8')
+      for (const [from, to] of PACKAGES) code = code.replace(from, `"${to}"`)
+      response.end(code)
+      return
+    }
     fs.createReadStream(file).pipe(response)
   })
   return new Promise((resolve) =>
@@ -58,10 +76,10 @@ function serve(): Promise<http.Server> {
 
 // (vitest would replace an import() in the functions the page evaluates)
 const PAGE = `<!doctype html><title>test</title>
-<script>globalThis.load = (file) => import('/dist/' + file)</script>`
+<script>globalThis.load = (file) => import('/' + file)</script>`
 
 const IN_WORKER = `
-import { WorkerPostmaster } from '/dist/multiproc/index.js'
+import { WorkerPostmaster } from '/multi/index.js'
 try {
   const postmaster = await WorkerPostmaster.create('memory://')
   const a = await postmaster.createSession()
@@ -88,7 +106,7 @@ describe.each(names)('multi-process in %s', (name) => {
     await page.goto(url)
     await page.evaluate(async () => {
       const g = globalThis as any
-      g.WorkerPostmaster = (await g.load('multiproc/index.js')).WorkerPostmaster
+      g.WorkerPostmaster = (await g.load('multi/index.js')).WorkerPostmaster
       g.pm = await g.WorkerPostmaster.create('memory://')
     })
   }, 60_000)
@@ -293,8 +311,8 @@ describe.each(names)('multi-process in %s', (name) => {
   it('opens a database again, and with a single-process PGlite', async () => {
     const result = await page.evaluate(async () => {
       const { WorkerPostmaster, load } = globalThis as any
-      const { PGlite } = await load('index.js')
-      const { SharedMemFS } = await load('fs/shared-memfs/index.js')
+      const { PGlite } = await load('pglite/index.js')
+      const { SharedMemFS } = await load('multi/index.js')
       const first = await WorkerPostmaster.create('memory://')
       const a = await first.createSession()
       await a.exec('CREATE TABLE t AS SELECT 1 AS n')
@@ -348,7 +366,7 @@ describe.each(names)('multi-process in %s', (name) => {
   it('says what it does not support', async () => {
     const create = async (dataDir: string) => {
       const { load } = globalThis as any
-      const { WorkerPostmaster } = await load('multiproc/index.js')
+      const { WorkerPostmaster } = await load('multi/index.js')
       return WorkerPostmaster.create(dataDir).then(
         () => 'created',
         (e: any) => e.message,

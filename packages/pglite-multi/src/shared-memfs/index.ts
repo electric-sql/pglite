@@ -14,10 +14,8 @@
  *
  * In a browser, SharedArrayBuffer needs a page that is cross-origin isolated.
  */
-import { PGDATA } from '../../initdb.js'
-import type { PGlite } from '../../pglite.js'
-import type { PostgresMod } from '../../postgresMod.js'
-import { EmscriptenBuiltinFilesystem } from '../base.js'
+import type { PGlite, postgresMod } from '@electric-sql/pglite'
+import { EmscriptenBuiltinFilesystem } from '@electric-sql/pglite/basefs'
 import { mountSharedVolume } from './emscripten.js'
 import { SharedVolume } from './volume.js'
 
@@ -27,6 +25,11 @@ export {
   VolumeError,
   type SharedVolumeOptions,
 } from './volume.js'
+
+type PostgresMod = postgresMod.PostgresMod
+
+// where a PGlite has its database
+const PGDATA = '/pglite/data'
 
 export interface SharedMemFSOptions {
   /** Use the files in this buffer, the `buffer` of another SharedMemFS */
@@ -52,7 +55,10 @@ export class SharedMemFS extends EmscriptenBuiltinFilesystem {
     return this.volume.buffer
   }
 
-  async init(pg: PGlite, opts: Partial<PostgresMod>) {
+  async init(
+    pg: PGlite,
+    opts: Partial<PostgresMod>,
+  ): Promise<{ emscriptenOpts: Partial<PostgresMod> }> {
     this.pg = pg
     const options: Partial<PostgresMod> = {
       ...opts,

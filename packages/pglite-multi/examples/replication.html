@@ -2,7 +2,7 @@
 <html>
   <head>
     <title>PGlite Multi-instance: Logical Replication</title>
-    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="../../pglite/examples/styles.css" />
     <style>
       label {
         display: block;
@@ -35,7 +35,9 @@
     <script type="importmap">
       {
         "imports": {
-          "@electric-sql/pglite/multiproc": "../../dist/multiproc/index.js"
+          "@electric-sql/pglite-multi": "../dist/index.js",
+          "@electric-sql/pglite": "../../pglite/dist/index.js",
+          "@electric-sql/pglite/basefs": "../../pglite/dist/fs/base.js"
         }
       }
     </script>
@@ -92,7 +94,7 @@ CREATE TABLE IF NOT EXISTS test (id int PRIMARY KEY, name text);</textarea
     <div id="log"></div>
 
     <script type="module">
-      import { WorkerPostmaster } from '@electric-sql/pglite/multiproc'
+      import { WorkerPostmaster } from '@electric-sql/pglite-multi'
 
       const $ = (id) => document.getElementById(id)
       const log = (...lines) => {

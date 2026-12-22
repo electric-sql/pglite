@@ -14,7 +14,7 @@ cancellation are handled by Postgres itself.
 ## Usage
 
 ```ts
-import { WorkerPostmaster } from '@electric-sql/pglite/multiproc'
+import { WorkerPostmaster } from '@electric-sql/pglite-multi'
 import { PGLiteSocketMultiServer } from '@electric-sql/pglite-socket-multi'
 
 // the database lives in a directory on disk

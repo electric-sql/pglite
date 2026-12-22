@@ -10,9 +10,9 @@
  * postgres-pglite/pglite/src/pglitec/pglitec_multi.h. The worker only asks
  * the main thread for what a worker cannot do itself (`WorkerRequest`).
  */
-import { mountSharedVolume } from '../fs/shared-memfs/emscripten.js'
-import { SharedVolume } from '../fs/shared-memfs/volume.js'
-import PostgresModFactory from '../../release/pglite-multi'
+import { mountSharedVolume } from './shared-memfs/emscripten.js'
+import { SharedVolume } from './shared-memfs/volume.js'
+import PostgresModFactory from '../release/pglite-multi'
 import type { FileSource, LaunchDescriptor, WorkerRequest } from './shared.js'
 import { PGDATA, PGROOT } from './shared.js'
 

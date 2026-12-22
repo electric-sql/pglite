@@ -58,11 +58,11 @@ Where the code is:
 
 | Part                                                | Location                                                                               |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Public API, process and session handling            | `packages/pglite/src/multiproc/index.ts`                                               |
-| Main thread's view of the shared memory             | `packages/pglite/src/multiproc/kernel.ts`                                              |
-| What runs in each worker                            | `packages/pglite/src/multiproc/process.ts`                                             |
-| What differs on Node.js                             | `packages/pglite/src/multiproc/node.ts`, `worker.ts`                                   |
-| What differs in a browser                           | `packages/pglite/src/multiproc/web.ts`, `worker-web.ts`, `callStack.ts`                |
+| Public API, process and session handling            | `packages/pglite-multi/src/index.ts`                                                   |
+| Main thread's view of the shared memory             | `packages/pglite-multi/src/kernel.ts`                                                  |
+| What runs in each worker                            | `packages/pglite-multi/src/process.ts`                                                 |
+| What differs on Node.js                             | `packages/pglite-multi/src/node.ts`, `worker.ts`                                       |
+| What differs in a browser                           | `packages/pglite-multi/src/web.ts`, `worker-web.ts`, `callStack.ts`                    |
 | TCP / Unix-socket server, `pglite-server-multi` CLI | `packages/pglite-socket-multi`                                                         |
 | Emulated operating system                           | `postgres-pglite/pglite/src/pglitec/pglitec_multi*.{c,h}`                              |
 | Build                                               | `postgres-pglite/build-pglite-multi.sh`, run in docker by `build-multi-with-docker.sh` |
@@ -195,7 +195,7 @@ directory that all processes mount.
 ### In memory: files in a second shared buffer
 
 With `memory://`, the database is in a `SharedMemFS`
-(`packages/pglite/src/fs/shared-memfs`): a file system in a growable
+(`packages/pglite-multi/src/shared-memfs`): a file system in a growable
 `SharedArrayBuffer` of its own, so files take nothing from the 4 GB of the
 processes. Each worker mounts it and works on it directly. It does not depend on
 multi-instance PGlite: classic PGlite takes it as its `fs` option.
@@ -420,7 +420,7 @@ that must stay responsive.
 - **Versions differ slightly:** 18.7 native, 18.3 for both PGlite versions.
 
 An older comparison with two other multi-connection implementations is in
-[`BENCHMARK.md`](../../../pglite-socket-multi/BENCHMARK.md). Its native database
+[`BENCHMARK.md`](../pglite-socket-multi/BENCHMARK.md). Its native database
 used another collation, so its sort and `CREATE INDEX` results do not compare
 with the ones here.
 
@@ -432,8 +432,8 @@ with the ones here.
 | Postgres isolation tests                        | 116 of 119 pass                                             |
 | PL/pgSQL, ECPG                                  | 13 of 13, 64 of 64 pass                                     |
 | Contrib modules that have an installcheck suite | All pass                                                    |
-| `pnpm test:multi`                               | 18 of 18 pass                                               |
-| `pnpm test:multi:web`                           | 13 of 13 pass in Chromium 156, Firefox 157 and WebKit       |
+| `pnpm test` in `packages/pglite-multi`          | 18 of 18 pass                                               |
+| `pnpm test:web` in `packages/pglite-multi`      | 13 of 13 pass in Chromium 156, Firefox 157 and WebKit       |
 | `pglite-socket-multi`                           | 26 of 26 pass                                               |
 | Logical replication with native Postgres 18.7   | Works in both directions, also after restarts (manual test) |
 
@@ -448,7 +448,7 @@ The known failures:
 - **`eval-plan-qual`, `insert-conflict-specconflict`** (isolation): the same
   output lines in a different order. The cause is not known.
 
-**Only `test:multi` and `pglite-socket-multi` were repeated after the memory
+**Only the Node.js tests of this package and `pglite-socket-multi` were repeated after the memory
 barrier fix,** on a new build of the current commits. The other suites ran before
 it. The two parallel queries that used to hang completed 80 times out of 80 with
 the fix. The regression tests have not been run in parallel
@@ -492,7 +492,7 @@ mode, and Postgres' TAP tests were not run.
   option says where, by default `wss://<host>/v2` (Neon). Postgres itself does
   not encrypt such a connection (`sslmode=disable`), the WebSocket has to
   (`wss://`). Subscribing to a local Postgres 19 through a proxy works, see
-  `examples/multi/replication.html`; Neon has not been tried.
+  `examples/replication.html`; Neon has not been tried.
 - **In a browser, stopping a busy worker can take 2 seconds:** Chromium waits that
   long before it ends a thread by force. It only matters after `SIGKILL`;
   processes normally end by themselves.
@@ -567,8 +567,8 @@ mode, and Postgres' TAP tests were not run.
 
 ### Release
 
-15. **Settle the public names.** The plan has `PGlitePostmaster` from
-    `@electric-sql/pglite/postmaster`; the code has `WorkerPostmaster` from
-    `@electric-sql/pglite/multiproc`.
-16. **Decide how to ship the second binary.** It adds about 14 MB (9.8 MB of
-    wasm and a 4.5 MB archive) to the `pglite` package if it goes there.
+15. **Settle the public names.** The plan has `PGlitePostmaster`; the code has
+    `WorkerPostmaster`, from the package `@electric-sql/pglite-multi`.
+16. **The second binary ships in its own package,** `@electric-sql/pglite-multi`
+    (about 15 MB: 10 MB of wasm and a 4.5 MB archive). It uses
+    `@electric-sql/pglite` for the session interface and `initdb`, and adds nothing to that package's size.

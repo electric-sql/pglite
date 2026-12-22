@@ -5,7 +5,7 @@
  * The nodes of the module only say which file of the volume they are: what
  * a file is and has can be changed by another thread at any time.
  */
-import type { PostgresMod } from '../../postgresMod.js'
+import type { postgresMod } from '@electric-sql/pglite'
 import {
   S_IFLNK,
   SharedVolume,
@@ -13,6 +13,8 @@ import {
   type FileInfo,
   type FileRef,
 } from './volume.js'
+
+type PostgresMod = postgresMod.PostgresMod
 
 // The types of Emscripten's FS do not have what a file system needs of it
 interface Node extends FileRef {

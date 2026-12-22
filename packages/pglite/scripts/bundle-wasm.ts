@@ -2,7 +2,6 @@ import {
   copyFiles,
   findAndReplaceInDir,
 } from '@electric-sql/pglite-utils/scripts/fileUtils'
-import { existsSync } from 'node:fs'
 
 async function main() {
   await copyFiles('./release', './dist')
@@ -11,13 +10,6 @@ async function main() {
     '.js',
     '.cjs',
   ])
-  // (one directory deeper: '../../release/x' becomes '../x')
-  if (existsSync('./dist/multiproc')) {
-    await findAndReplaceInDir('./dist/multiproc', /\.\.\/release\//g, '', [
-      '.js',
-      '.cjs',
-    ])
-  }
   await findAndReplaceInDir(
     './dist',
     `require("./postgres.js")`,

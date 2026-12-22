@@ -1,7 +1,6 @@
 /** Multi-process PGlite in a browser, see platform.ts */
 import { untar, DIRTYPE, LNKTYPE, REGTYPE } from 'tinytar'
-import { unzip } from '../fs/tarUtils.js'
-import { S_IFDIR, S_IFREG, SharedVolume } from '../fs/shared-memfs/volume.js'
+import { SharedVolume } from './shared-memfs/volume.js'
 import {
   CONNECT_FAILED,
   CONNECT_OK,
@@ -14,6 +13,19 @@ import {
   type Platform,
 } from './platform.js'
 import type { WebWorkerMessage } from './shared.js'
+
+// file types in the mode of a file (st_mode)
+const S_IFDIR = 0o040000
+const S_IFREG = 0o100000
+
+const unzip = async (data: Uint8Array): Promise<Uint8Array> =>
+  new Uint8Array(
+    await new Response(
+      new Blob([data as BlobPart])
+        .stream()
+        .pipeThrough(new DecompressionStream('gzip')),
+    ).arrayBuffer(),
+  )
 
 async function download(url: URL): Promise<Response> {
   const response = await fetch(url)
@@ -73,7 +85,7 @@ const platform: Platform = {
       )
     }
     const response = await download(
-      new URL('../../release/pglite-multi.wasm', import.meta.url),
+      new URL('../release/pglite-multi.wasm', import.meta.url),
     )
     // (not compileStreaming(): it insists on the right Content-Type)
     return WebAssembly.compile(await response.arrayBuffer())
@@ -81,7 +93,7 @@ const platform: Platform = {
 
   async installation() {
     const response = await download(
-      new URL('../../release/pglite-multi-fs.tar.gz', import.meta.url),
+      new URL('../release/pglite-multi-fs.tar.gz', import.meta.url),
     )
     let archive = new Uint8Array(await response.arrayBuffer())
     // some servers send it as compressed content: it is unpacked already

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { WorkerPostmaster } from '@electric-sql/pglite/multiproc'
+import { WorkerPostmaster } from '@electric-sql/pglite-multi'
 import type { DebugLevel } from '@electric-sql/pglite'
 import { PGLiteSocketMultiServer, DEFAULT_MAX_CONNECTIONS } from '../index'
 import { parseArgs } from 'node:util'

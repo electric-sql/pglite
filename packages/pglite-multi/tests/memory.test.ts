@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { PGlite } from '../dist/index.js'
-import { SharedMemFS } from '../dist/fs/shared-memfs/index.js'
-import { WorkerPostmaster } from '../dist/multiproc/index.js'
+import { PGlite } from '@electric-sql/pglite'
+import { SharedMemFS, WorkerPostmaster } from '../dist/index.js'
 
 /** Multi-session PGlite with the database in memory (SharedMemFS) */
 describe('multi-process in memory', () => {
