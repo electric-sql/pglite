@@ -270,7 +270,4 @@ onMounted(async () => {
     </ClientOnly>
     <a class="link-btn" href="/repl">
       Try more extensions in the playground</a>
-    <a class="link-btn" href="/psql/">
-      Connect to a remote Postgres with psql</a>
-  </div>
 </div>
