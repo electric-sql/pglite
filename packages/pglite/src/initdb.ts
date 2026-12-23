@@ -1,6 +1,6 @@
 import InitdbModFactory, { InitdbMod } from './initdbModFactory'
 import parse from './argsParser'
-import { pglUtils } from '@electric-sql/pglite-utils'
+import { wasmLoader } from './wasmLoader'
 
 function assert(condition: unknown, message?: string): asserts condition {
   if (!condition) {
@@ -86,6 +86,10 @@ async function execInitdb({
 
   const origHEAPU8 = pg.Module.HEAPU8.slice()
 
+  const wasm = wasmLoader(
+    wasmModule,
+    () => new URL('../release/initdb.wasm', import.meta.url),
+  )
   const emscriptenOpts: Partial<InitdbMod> = {
     arguments: args,
     noExitRuntime: false,
@@ -100,19 +104,7 @@ async function execInitdb({
       stderrOutput += text
       log(debug, 'initdberr', text)
     },
-    instantiateWasm: (imports, successCallback) => {
-      pglUtils
-        .instantiateWasm(
-          imports,
-          wasmModule ??
-            (() => new URL('../release/initdb.wasm', import.meta.url)),
-        )
-        .then(({ instance, module }) => {
-          // @ts-ignore wrong type in Emscripten typings
-          successCallback(instance, module)
-        })
-      return {}
-    },
+    instantiateWasm: wasm.instantiateWasm,
     locateFile: (path, prefix) => {
       if (path.endsWith('.so')) {
         return '/pglite/lib/' + path
@@ -208,7 +200,10 @@ async function execInitdb({
     ],
   }
 
-  const initDbMod = await InitdbModFactory(emscriptenOpts)
+  const initDbMod = await Promise.race([
+    InitdbModFactory(emscriptenOpts),
+    wasm.failure,
+  ])
 
   log(debug, 'calling initdb.main with', args)
   const result = initDbMod.callMain(args)
