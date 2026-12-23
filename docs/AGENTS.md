@@ -38,7 +38,7 @@ The same as Copybook (`neon-solutions/copybook`): Next.js 16 (App Router), Tailw
 ## Examples and benchmark
 
 - `/examples/*.html` and `/benchmark/` are PGlite's own HTML examples and benchmark runners, listed on `/docs/examples`. Their sources are `packages/pglite/examples` and `packages/benchmark/src`. Edit them there.
-- `scripts/copy-pglite-build.mjs` runs before `dev` and `build`. It copies them into `public/examples` and `public/benchmark`, applies a few rewrites so they load from this site, and copies the PGlite build they load from the workspace packages: `/dist/`, `/dist/vector/`, `/examples/pglite-tools/`, `/examples/pglite-repl/`, `/benchmark/{pglite,wa-sqlite}/`, and the old root `pglite.*` and `initdb.*` files. All of it is gitignored. Never commit it.
+- `scripts/copy-pglite-build.mjs` runs before `dev` and `build`. It copies them into `public/examples` and `public/benchmark`, applies a few rewrites so they load from this site, and copies the PGlite build they load from the workspace packages: `/dist/`, `/dist/vector/`, `/examples/pglite-tools/`, `/examples/pglite-repl/`, `/benchmark/{pglite,wa-sqlite}/`, and the old root `pglite.*`, `initdb.*` and contrib `*.tar.gz` files. All of it is gitignored. Never commit it.
 - A rewrite that no longer matches fails the build, so a change to an example can't silently break it here.
 - `tests/examples.spec.ts` runs every example and both benchmarks in Chromium.
 

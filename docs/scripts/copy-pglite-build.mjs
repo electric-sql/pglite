@@ -26,6 +26,16 @@ const pkg = (name, ...rest) => path.join("node_modules", name, ...rest);
 const notForBrowsers = (file) => !/\.(?:d\.c?ts|cjs|cjs\.map)$/u.test(file);
 const noTarballs = (file) => notForBrowsers(file) && !file.endsWith(".tar.gz");
 
+/**
+ * The old site served the PGlite release folder at its root: the core build
+ * files and every contrib extension's tarball. They're the same files as in
+ * PGlite's dist.
+ */
+const PGLITE_DIST = pkg("@electric-sql/pglite", "dist");
+const ROOT_FILES = existsSync(PGLITE_DIST)
+  ? readdirSync(PGLITE_DIST).filter((file) => file.endsWith(".tar.gz"))
+  : [];
+
 /** The examples and benchmark runners, from their packages' sources. */
 const SOURCES = [
   {
@@ -76,9 +86,9 @@ const REWRITES = [
 
 /** The PGlite build the examples and benchmark load. */
 const BUILD = [
-  // The PGlite build, with contrib extensions, at /dist/.
+  // The PGlite build, with contrib extensions, at /dist/. All of it, types
+  // and CommonJS included, as the old site served.
   {
-    filter: notForBrowsers,
     from: pkg("@electric-sql/pglite", "dist"),
     to: "public/dist",
   },
@@ -88,9 +98,8 @@ const BUILD = [
     from: pkg("@electric-sql/pglite-pgvector", "dist"),
     to: "public/dist/vector",
   },
-  // pg_dump, where pg_dump.html imports it.
+  // pg_dump, where pg_dump.html imports it. All of it, as the old site served.
   {
-    filter: notForBrowsers,
     from: pkg("@electric-sql/pglite-tools", "dist"),
     to: "public/examples/pglite-tools",
   },
@@ -121,13 +130,15 @@ const BUILD = [
     from: pkg("comlink", "dist", "esm", "comlink.mjs"),
     to: "public/benchmark/comlink.mjs",
   },
-  // The old site served the core build files at its root too.
+  // The old site served the core build files and the contrib tarballs at
+  // its root too.
   ...[
     "pglite.wasm",
     "pglite.data",
     "pglite.js",
     "initdb.wasm",
     "initdb.js",
+    ...ROOT_FILES,
   ].map((file) => ({
     from: pkg("@electric-sql/pglite", "dist", file),
     to: `public/${file}`,

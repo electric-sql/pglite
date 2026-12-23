@@ -467,6 +467,7 @@ jobs:
             docs/public/benchmark
             docs/public/pglite.*
             docs/public/initdb.*
+            docs/public/*.tar.gz
           retention-days: 30
 
       - name: Find Comment

@@ -71,6 +71,7 @@ next-env.d.ts
 /public/pglite.js
 /public/initdb.wasm
 /public/initdb.js
+/public/*.tar.gz
 
 # measured from the workspace's PGlite by scripts/pglite-facts.mjs
 /lib/pglite-facts.json

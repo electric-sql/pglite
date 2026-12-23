@@ -70,6 +70,8 @@
 /benchmark/index.html
 /benchmark/rtt.html
 /dist/index.js
+/dist/index.cjs
+/dist/index.d.ts
 /dist/pglite.wasm
 /dist/pglite.data
 /dist/vector/index.js
@@ -78,5 +80,7 @@
 /pglite.js
 /initdb.wasm
 /initdb.js
+/pg_trgm.tar.gz
+/examples/pglite-tools/pg_dump.cjs
 /psql
 /psql/
