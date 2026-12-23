@@ -1,4 +1,7 @@
-import { copyFiles, findAndReplaceInDir } from '@electric-sql/pglite-utils/scripts/fileUtils'
+import {
+  copyFiles,
+  findAndReplaceInDir,
+} from '@electric-sql/pglite-utils/scripts/fileUtils'
 
 async function main() {
   await copyFiles('./release', './dist')

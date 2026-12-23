@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+  <head>
+    <title>PGlite Multi-instance Example</title>
+    <link rel="stylesheet" href="../../pglite/examples/styles.css" />
+    <script src="../../pglite/examples/utils.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "@electric-sql/pglite-multi": "../dist/index.js",
+          "@electric-sql/pglite": "../../pglite/dist/index.js",
+          "@electric-sql/pglite/basefs": "../../pglite/dist/fs/base.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <h1>PGlite Multi-instance Example</h1>
+    <div class="script-plus-log">
+      <script type="module">
+        import { WorkerPostmaster } from '@electric-sql/pglite-multi'
+
+        console.log('Starting...')
+
+        // A Postgres server in this page, with an in-memory database.
+        // The page has to be cross-origin isolated: serve.json has the headers.
+        // In packages: npx serve -c pglite-multi/examples/serve.json
+        const postmaster = await WorkerPostmaster.create('memory://')
+
+        // Every session is a Postgres backend process, in a worker of its own
+        const a = await postmaster.createSession()
+        const b = await postmaster.createSession()
+
+        console.log('Ready! Backend pids:', a.backendPid, b.backendPid)
+
+        console.log('Creating table in session a...')
+        await a.exec(`
+  CREATE TABLE IF NOT EXISTS test (
+    id SERIAL PRIMARY KEY,
+    name TEXT
+  );
+  INSERT INTO test (name) VALUES ('from a');
+`)
+
+        console.log('Selecting data in session b...')
+        await b.exec("INSERT INTO test (name) VALUES ('from b');")
+        console.log((await b.query('SELECT * FROM test;')).rows)
+
+        console.log('Sleeping for 2 seconds in both sessions...')
+        const start = performance.now()
+        await Promise.all([
+          a.query('SELECT pg_sleep(2)'),
+          b.query('SELECT pg_sleep(2)'),
+        ])
+        console.log(`Took ${Math.round(performance.now() - start)} ms`)
+
+        console.log('Session a updates a row in a transaction...')
+        await a.exec(
+          "BEGIN; UPDATE test SET name = 'changed by a' WHERE id = 1",
+        )
+
+        console.log('Session b updates the same row: it has to wait...')
+        const update = b
+          .query("UPDATE test SET name = name || ', then b' WHERE id = 1")
+          .then(() => console.log('Session b got the row'))
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+
+        console.log('Session a commits')
+        await a.exec('COMMIT')
+        await update
+        console.log((await a.query('SELECT * FROM test ORDER BY id;')).rows)
+
+        // Try more in the console
+        Object.assign(window, { postmaster, a, b })
+        console.log('Done. In the console: postmaster, a, b')
+      </script>
+      <div id="log"></div>
+    </div>
+  </body>
+</html>

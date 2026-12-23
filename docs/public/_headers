@@ -1,0 +1,13 @@
+# Headers of the website (Netlify).
+#
+# Multi-instance PGlite needs a page that is cross-origin isolated. Only its
+# examples get the headers: an isolated page cannot load what other sites do
+# not explicitly allow.
+/examples/multi/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
+# The script of a worker of an isolated page needs the header too: the
+# package of multi-instance PGlite is here, next to its examples.
+/examples/dist/*
+  Cross-Origin-Embedder-Policy: require-corp

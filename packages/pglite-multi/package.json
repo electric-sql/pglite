@@ -1,0 +1,74 @@
+{
+  "name": "@electric-sql/pglite-multi",
+  "version": "0.0.1",
+  "description": "Multi-instance PGlite: a Postgres server with a postmaster and a backend process per connection, in Node.js and in browsers",
+  "author": "Electric DB Limited",
+  "homepage": "https://pglite.dev",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/electric-sql/pglite",
+    "directory": "packages/pglite-multi"
+  },
+  "keywords": [
+    "postgres",
+    "sql",
+    "database",
+    "wasm",
+    "pglite",
+    "multi-connection"
+  ],
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/pglite-multi.js",
+    "ARCHITECTURE.md"
+  ],
+  "scripts": {
+    "build": "tsup && tsx scripts/bundle-wasm.ts",
+    "check:exports": "attw . --pack --profile node16",
+    "lint": "eslint ./src ./tests --report-unused-disable-directives --max-warnings 0",
+    "format": "prettier --write ./src ./tests ./examples",
+    "typecheck": "tsc",
+    "stylecheck": "pnpm lint && prettier --check ./src ./tests ./examples",
+    "test": "vitest",
+    "test:web": "vitest --config vitest.web.config.ts",
+    "prepublishOnly": "pnpm check:exports"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.1",
+    "@electric-sql/pglite": "workspace:*",
+    "@electric-sql/pglite-utils": "workspace:*",
+    "@types/emscripten": "^1.41.1",
+    "@types/node": "^20.16.11",
+    "playwright": "^1.64.0",
+    "tinytar": "^0.1.0",
+    "tsx": "^4.19.2",
+    "vitest": "^2.1.2"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "workspace:*"
+  }
+}
