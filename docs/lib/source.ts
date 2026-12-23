@@ -37,16 +37,41 @@ const CALLOUT_END = "</Callout>";
 
 const fence = (lang: string, body: string) => `\`\`\`${lang}\n${body}\n\`\`\``;
 
+/** Starts a list or a code block, so it can't follow the title on its line. */
+const BLOCK_START = /^(?:[-*+]\s|\d+[.)]\s|```)/u;
+
+/**
+ * Keeps the callout's lines, so lists and code blocks inside it stay lists
+ * and code blocks in the quote. Only the indentation they share is removed.
+ */
 const calloutToQuote = (tag: string) => {
   const [, afterTitle] = tag.split('title="');
   const title = afterTitle?.split('"')[0];
-  const body = tag
+  const lines = tag
     .slice(tag.indexOf(">") + 1, tag.lastIndexOf(CALLOUT_END))
     .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join(" ");
-  return title ? `> **${title}.** ${body}` : `> ${body}`;
+    .map((line) => line.trimEnd());
+  while (lines[0] === "") {
+    lines.shift();
+  }
+  while (lines.at(-1) === "") {
+    lines.pop();
+  }
+  const indent = Math.min(
+    ...lines
+      .filter(Boolean)
+      .map((line) => line.length - line.trimStart().length)
+  );
+  const body = lines.map((line) => line.slice(indent));
+  if (title) {
+    const label = /[.!?:]$/u.test(title) ? `**${title}**` : `**${title}.**`;
+    if (body.length > 0 && !BLOCK_START.test(body[0] ?? "")) {
+      body[0] = `${label} ${body[0]}`;
+    } else {
+      body.unshift(label, "");
+    }
+  }
+  return body.map((line) => (line ? `> ${line}` : ">")).join("\n");
 };
 
 /** Processed Markdown keeps MDX tags, which agents can't use. Callouts become quotes. */
