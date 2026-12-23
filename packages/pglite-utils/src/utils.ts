@@ -28,6 +28,143 @@ export async function startArtifactDownload(url: URL) {
   artifactDownloadPromises.set(url.toString(), fetch(url))
 }
 
+const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d]
+const IMPORT_SECTION = 2
+const KIND_FUNCTION = 0
+const KIND_TABLE = 1
+const KIND_MEMORY = 2
+const KIND_GLOBAL = 3
+const KIND_TAG = 4
+// flags of the limits of a memory
+const HAS_MAXIMUM = 1
+const SHARED = 2
+// what a 32-bit memory can have at most, in pages of 64 kB
+const MAX_PAGES = 65536
+
+export function isWasmModule(bytes: Uint8Array): boolean {
+  return WASM_MAGIC.every((byte, i) => bytes[i] === byte)
+}
+
+/**
+ * Make the memory a WebAssembly module imports a shared one, or a plain one.
+ *
+ * In the binary format, the import of a memory ends with its limits: flags,
+ * the minimum size and, if the flags say so, the maximum size. One of the
+ * flags says that the memory is shared, and a shared memory must have a
+ * maximum. Only these few bytes change, and the length of the import section
+ * they are in.
+ *
+ * @returns the module, or `bytes` itself if the import is as wanted already
+ */
+export function setSharedMemoryImport(
+  bytes: Uint8Array,
+  shared: boolean,
+): Uint8Array {
+  if (!isWasmModule(bytes)) throw new Error('Not a WebAssembly module')
+  let at = 8
+  // unsigned LEB128
+  const read = () => {
+    let value = 0
+    let shift = 0
+    let byte
+    do {
+      if (at >= bytes.length) throw new Error('Truncated WebAssembly module')
+      byte = bytes[at++]
+      value += (byte & 0x7f) * 2 ** shift
+      shift += 7
+    } while (byte & 0x80)
+    return value
+  }
+  const encode = (value: number) => {
+    const out: number[] = []
+    do {
+      const byte = value % 128
+      value = Math.floor(value / 128)
+      out.push(value ? byte | 0x80 : byte)
+    } while (value)
+    return out
+  }
+  const skipLimits = () => {
+    const flags = read()
+    read()
+    if (flags & HAS_MAXIMUM) read()
+  }
+
+  while (at < bytes.length) {
+    const sectionStart = at
+    const id = bytes[at++]
+    const size = read()
+    const contentStart = at
+    const sectionEnd = at + size
+    if (id !== IMPORT_SECTION) {
+      at = sectionEnd
+      continue
+    }
+    const count = read()
+    for (let i = 0; i < count; i++) {
+      // (the names of the module and of the field)
+      for (let name = 0; name < 2; name++) {
+        const length = read()
+        at += length
+      }
+      const kind = bytes[at++]
+      if (kind === KIND_FUNCTION) {
+        read()
+      } else if (kind === KIND_TABLE) {
+        at++
+        skipLimits()
+      } else if (kind === KIND_GLOBAL) {
+        at += 2
+      } else if (kind === KIND_TAG) {
+        at++
+        read()
+      } else if (kind === KIND_MEMORY) {
+        const limitsStart = at
+        const flags = read()
+        const minimum = read()
+        const maximum = flags & HAS_MAXIMUM ? read() : undefined
+        if (flags & ~(HAS_MAXIMUM | SHARED)) {
+          throw new Error('Unsupported kind of memory (64-bit?)')
+        }
+        if (!!(flags & SHARED) === shared) return bytes
+        const limits = shared
+          ? [
+              ...encode(HAS_MAXIMUM | SHARED),
+              ...encode(minimum),
+              ...encode(maximum ?? MAX_PAGES),
+            ]
+          : [...encode(0), ...encode(minimum)]
+        const content = [
+          ...bytes.subarray(contentStart, limitsStart),
+          ...limits,
+          ...bytes.subarray(at, sectionEnd),
+        ]
+        const header = [IMPORT_SECTION, ...encode(content.length)]
+        const out = new Uint8Array(
+          sectionStart +
+            header.length +
+            content.length +
+            bytes.length -
+            sectionEnd,
+        )
+        out.set(bytes.subarray(0, sectionStart))
+        out.set(header, sectionStart)
+        out.set(content, sectionStart + header.length)
+        out.set(
+          bytes.subarray(sectionEnd),
+          sectionStart + header.length + content.length,
+        )
+        return out
+      } else {
+        throw new Error(`Unknown kind of import: ${kind}`)
+      }
+    }
+    break
+  }
+  // imports no memory: nothing to do
+  return bytes
+}
+
 // This is a global cache of the Wasm modules to avoid having to re-download or
 // compile them on subsequent calls.
 const cachedWasmModules = new Map<string, WebAssembly.Module>()
@@ -36,9 +173,15 @@ const cachedWasmModules = new Map<string, WebAssembly.Module>()
 // Callers that pass a precompiled module may run where `import.meta.url` is not
 // a valid base URL (for example an IIFE or CJS bundle), so the URL must not be
 // built eagerly.
+//
+// `sharedMemory` says what kind of memory `imports` provides. A module loaded
+// from its URL is made to import that kind (see `setSharedMemoryImport`). A
+// precompiled module cannot be changed anymore: it must have been compiled
+// from bytes that import the right kind of memory already.
 export async function instantiateWasm(
   imports: WebAssembly.Imports,
   moduleSource: WebAssembly.Module | (() => URL),
+  sharedMemory: boolean = false,
 ): Promise<{
   instance: WebAssembly.Instance
   module: WebAssembly.Module
@@ -51,38 +194,37 @@ export async function instantiateWasm(
   }
 
   const moduleUrl = moduleSource()
-  if (cachedWasmModules.has(moduleUrl.toString())) {
-    const mod = cachedWasmModules.get(moduleUrl.toString())!
+  // the two kinds of memory import make two different modules of one URL
+  const cacheKey = `${moduleUrl.toString()}#${sharedMemory ? 'shared' : 'plain'}`
+  if (cachedWasmModules.has(cacheKey)) {
+    const mod = cachedWasmModules.get(cacheKey)!
     return {
       instance: await WebAssembly.instantiate(mod, imports),
       module: mod,
     }
   }
+  let source: Uint8Array
   if (IN_NODE) {
     const fs = await import('fs/promises')
-    const buffer = await fs.readFile(moduleUrl)
-    const { module: newModule, instance } = await WebAssembly.instantiate(
-      buffer,
-      imports,
-    )
-    cachedWasmModules.set(moduleUrl.toString(), newModule)
-    return {
-      instance,
-      module: newModule,
-    }
+    source = await fs.readFile(moduleUrl)
   } else {
     if (!artifactDownloadPromises.has(moduleUrl.toString())) {
       startArtifactDownload(moduleUrl)
       // wasmDownloadPromises.set(moduleUrl, fetch(moduleUrl))
     }
     const response = await artifactDownloadPromises.get(moduleUrl.toString())
-    const { module: newModule, instance } =
-      await WebAssembly.instantiateStreaming(response!.clone(), imports)
-    cachedWasmModules.set(moduleUrl.toString(), newModule)
-    return {
-      instance,
-      module: newModule,
-    }
+    // The bytes are needed to change the memory import, so the module cannot
+    // be compiled while it is streamed.
+    source = new Uint8Array(await response!.clone().arrayBuffer())
+  }
+  const { module: newModule, instance } = await WebAssembly.instantiate(
+    setSharedMemoryImport(source, sharedMemory) as BufferSource,
+    imports,
+  )
+  cachedWasmModules.set(cacheKey, newModule)
+  return {
+    instance,
+    module: newModule,
   }
 }
 
