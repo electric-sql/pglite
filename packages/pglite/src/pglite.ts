@@ -17,6 +17,8 @@ import type {
   PGliteInterface,
   PGliteInterfaceExtensions,
   PGliteOptions,
+  QueryOptions,
+  Results,
   Transaction,
 } from './interface.js'
 import PostgresModFactory, { type PostgresMod } from './postgresMod.js'
@@ -40,6 +42,73 @@ import {
 } from './initdb'
 
 import { pglUtils } from '@electric-sql/pglite-utils'
+
+const EVENT_TRIGGER_RE = /\bCREATE\s+EVENT\s+TRIGGER\b/i
+
+function quoteIdent(id: string): string {
+  return '"' + id.replace(/"/g, '""') + '"'
+}
+
+let sharedHost: PGlite | null = null
+let sharedHostPromise: Promise<PGlite> | null = null
+let sharedActiveOwner: PGlite | null = null
+function setSharedActiveOwner(owner: PGlite | null): void {
+  sharedActiveOwner = owner
+}
+let sharedSchemaSeq = 0
+
+function isLightweightMemoryOpts(options: PGliteOptions): boolean {
+  if (
+    (options.dataDir && options.dataDir !== 'memory://') ||
+    options.fs ||
+    options.loadDataDir ||
+    options.pgDataProxyFs ||
+    options.noInitDb ||
+    options.icuDataDir ||
+    options.postgresqlconf ||
+    options.startParams ||
+    options.initDbStartParams ||
+    options.username ||
+    options.database ||
+    options.initialMemory ||
+    options.pgliteWasmModule ||
+    options.initdbWasmModule ||
+    options.fsBundle ||
+    options.onStdout ||
+    options.onStderr ||
+    options.debug ||
+    options.parsers ||
+    options.serializers
+  ) {
+    return false
+  }
+  if (options.extensions) {
+    for (const ext of Object.values(options.extensions)) {
+      if (ext instanceof URL || ext.name !== 'Live Queries') {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function getSharedHost(): Promise<PGlite> {
+  if (sharedHost && sharedHost.ready) {
+    return Promise.resolve(sharedHost)
+  }
+  if (!sharedHostPromise) {
+    sharedHostPromise = PGlite.create({ sharedHost: false })
+      .then((pg) => {
+        sharedHost = pg
+        return pg
+      })
+      .catch((err) => {
+        sharedHostPromise = null
+        throw err
+      })
+  }
+  return sharedHostPromise
+}
 
 class CurrentQuery {
   results: BackendMessage[] = []
@@ -82,7 +151,7 @@ export class PGlite
   #onData: ((bytes: Uint8Array) => number) | undefined
 
   get ENV(): any {
-    return this.mod?.ENV
+    return this._getTarget().mod?.ENV
   }
 
   readonly dataDir?: string
@@ -91,6 +160,10 @@ export class PGlite
   #closing = false
   #closed = false
   #relaxedDurability = false
+  private _sharedHost: PGlite | null = null
+  private _schemaName = ''
+  private _schemaCreated = false
+  private _createdAtMs = Date.now()
 
   readonly waitReady: Promise<void>
 
@@ -222,8 +295,101 @@ export class PGlite
     // Save the extensions for later use
     this.#extensions = options.extensions ?? {}
 
+    if (options.sharedHost === true && isLightweightMemoryOpts(options)) {
+      this._schemaName = `_pgl_${++sharedSchemaSeq}`
+      if (sharedHost && sharedHost.ready) {
+        this._attachToSharedHost(sharedHost)
+        this.waitReady =
+          Object.keys(this.#extensions).length === 0
+            ? Promise.resolve()
+            : this._initJsExtensions()
+        return
+      }
+      this.waitReady = getSharedHost().then(async (host) => {
+        this._attachToSharedHost(host)
+        if (Object.keys(this.#extensions).length > 0) {
+          await this._initJsExtensions()
+        }
+      })
+      return
+    }
+
     // Initialize the database, and store the promise so we can wait for it to be ready
     this.waitReady = this.#init(options ?? {})
+  }
+
+  private _attachToSharedHost(host: PGlite): void {
+    this._sharedHost = host
+    this.serializers = host.serializers
+    this.parsers = host.parsers
+    this._markArrayTypesInitialized()
+    this.#ready = true
+  }
+
+  private async _initJsExtensions(): Promise<void> {
+    const initFns: Array<() => Promise<void>> = []
+    for (const [extName, ext] of Object.entries(this.#extensions)) {
+      if (ext instanceof URL) continue
+      const extRet = await ext.setup(this, {})
+      if (extRet.namespaceObj) {
+        ;(this as any)[extName] = extRet.namespaceObj
+      }
+      if (extRet.init) initFns.push(extRet.init)
+      if (extRet.close) this.#extensionsClose.push(extRet.close)
+    }
+    for (const fn of initFns) await fn()
+  }
+
+  private _getTarget(): PGlite {
+    return this._sharedHost ?? this
+  }
+
+  private _runSimpleSync(sql: string): void {
+    this.execProtocolRawSync(serialize.query(sql))
+  }
+
+  private _activateOnHost(): void {
+    const host = this._sharedHost
+    if (!host || sharedActiveOwner === this) return
+    const qSchema = quoteIdent(this._schemaName)
+    if (!this._schemaCreated) {
+      this._schemaCreated = true
+      host._runSimpleSync(`CREATE SCHEMA IF NOT EXISTS ${qSchema}`)
+    }
+    host._runSimpleSync(`SET search_path TO ${qSchema}`)
+    setSharedActiveOwner(this)
+  }
+
+  private async _detachToStandalone(): Promise<void> {
+    const host = this._sharedHost
+    if (!host) return
+    if (this._schemaCreated && host.ready) {
+      try {
+        host._runSimpleSync(
+          `DROP SCHEMA IF EXISTS ${quoteIdent(this._schemaName)} CASCADE`,
+        )
+      } catch {
+        // ignore
+      }
+      this._schemaCreated = false
+    }
+    if (sharedActiveOwner === this) sharedActiveOwner = null
+    this._sharedHost = null
+    this.#ready = false
+    await this.#init({ sharedHost: false })
+    for (const ch of this.#notifyListeners.keys()) {
+      await super.exec(`LISTEN ${quoteIdent(ch)}`)
+    }
+  }
+
+  override exec(
+    query: string,
+    options?: QueryOptions,
+  ): Promise<Array<Results>> {
+    if (this._sharedHost && EVENT_TRIGGER_RE.test(query)) {
+      return this._detachToStandalone().then(() => super.exec(query, options))
+    }
+    return super.exec(query, options)
   }
 
   /**
@@ -842,7 +1008,7 @@ export class PGlite
    * The Postgres Emscripten Module
    */
   get Module() {
-    return this.mod!
+    return this._getTarget().mod!
   }
 
   /**
@@ -864,6 +1030,35 @@ export class PGlite
    * @returns A promise that resolves when the database is closed
    */
   async close() {
+    if (this._sharedHost) {
+      if (this.#closed) return
+      const host = this._sharedHost
+      if (!this.#ready) await this.waitReady
+      await host.#transactionMutex.runExclusive(() =>
+        host.#queryMutex.runExclusive(async () => {
+          if (this.#closing) throw new Error('PGlite is closing')
+          if (this.#closed) throw new Error('PGlite is closed')
+          this.#closing = true
+          if (this._schemaCreated && host.ready) {
+            try {
+              host._runSimpleSync(
+                `DROP SCHEMA IF EXISTS ${quoteIdent(this._schemaName)} CASCADE`,
+              )
+            } catch {
+              // ignore cleanup error on close
+            }
+            this._schemaCreated = false
+          }
+          if (sharedActiveOwner === this) sharedActiveOwner = null
+        }),
+      )
+      for (const closeFn of this.#extensionsClose) await closeFn()
+      this._sharedHost = null
+      this.#closed = true
+      this.#closing = false
+      this.#ready = false
+      return
+    }
     // make sure the initialization has finished by awaiting ready
     // do not acquire the mutex, since init might need it
     await this._checkReady()
@@ -939,14 +1134,16 @@ export class PGlite
    * @param file The file to handle
    */
   async _handleBlob(blob?: File | Blob) {
-    this.#queryReadBuffer = blob ? await blob.arrayBuffer() : undefined
+    this._getTarget().#queryReadBuffer = blob
+      ? await blob.arrayBuffer()
+      : undefined
   }
 
   /**
    * Cleanup the current file
    */
   async _cleanupBlob() {
-    this.#queryReadBuffer = undefined
+    this._getTarget().#queryReadBuffer = undefined
   }
 
   /**
@@ -954,11 +1151,12 @@ export class PGlite
    * @returns The written blob
    */
   async _getWrittenBlob(): Promise<Blob | undefined> {
-    if (!this.#queryWriteChunks) {
+    const t = this._getTarget()
+    if (!t.#queryWriteChunks) {
       return undefined
     }
-    const blob = new Blob(this.#queryWriteChunks)
-    this.#queryWriteChunks = undefined
+    const blob = new Blob(t.#queryWriteChunks)
+    t.#queryWriteChunks = undefined
     return blob
   }
 
@@ -984,7 +1182,11 @@ export class PGlite
    * @param message The postgres wire protocol message to execute
    * @returns The direct message data response produced by Postgres
    */
-  execProtocolRawSync(message: Uint8Array) {
+  execProtocolRawSync(message: Uint8Array): Uint8Array {
+    if (this._sharedHost) {
+      this._activateOnHost()
+      return this._sharedHost.execProtocolRawSync(message)
+    }
     const mod = this.mod!
 
     this.#readOffset = 0
@@ -1092,7 +1294,14 @@ export class PGlite
   async execProtocolRawStream(
     message: Uint8Array,
     { syncToFs = true, onRawData }: ExecProtocolOptionsStream,
-  ) {
+  ): Promise<void> {
+    if (this._sharedHost) {
+      this._activateOnHost()
+      return this._sharedHost.execProtocolRawStream(message, {
+        syncToFs,
+        onRawData,
+      })
+    }
     this.#onData = (bytes: Uint8Array) => {
       onRawData(bytes)
       return bytes.length
@@ -1121,6 +1330,16 @@ export class PGlite
       onNotice,
     }: ExecProtocolOptions = {},
   ): Promise<ExecProtocolResult> {
+    if (this._sharedHost) {
+      this._activateOnHost()
+      const res = await this._sharedHost.execProtocol(message, {
+        syncToFs,
+        throwOnError,
+        onNotice,
+      })
+      this._forwardNotifications(res.messages)
+      return res
+    }
     this.#currentQuery = new CurrentQuery({
       throwOnError,
       onNotice,
@@ -1151,6 +1370,16 @@ export class PGlite
     message: Uint8Array,
     { syncToFs, throwOnError = true, onNotice }: ExecProtocolOptions = {},
   ): Promise<BackendMessage[]> {
+    if (this._sharedHost) {
+      this._activateOnHost()
+      const res = await this._sharedHost.execProtocolStream(message, {
+        syncToFs,
+        throwOnError,
+        onNotice,
+      })
+      this._forwardNotifications(res)
+      return res
+    }
     this.#currentQuery = new CurrentQuery({
       throwOnError,
       onNotice,
@@ -1196,22 +1425,31 @@ export class PGlite
           this.#currentQuery.onNotice(msg)
         }
       } else if (msg instanceof NotificationResponseMessage) {
-        // We've received a notification, call the listeners
-        const listeners = this.#notifyListeners.get(msg.channel)
-        if (listeners) {
-          listeners.forEach((cb) => {
-            // We use queueMicrotask so that the callback is called after any
-            // synchronous code has finished running.
-            queueMicrotask(() => cb(msg.payload))
-          })
-        }
-        this.#globalNotifyListeners.forEach((cb) => {
-          queueMicrotask(() => cb(msg.channel, msg.payload))
-        })
+        this._dispatchNotification(msg.channel, msg.payload)
       }
       return msg
     }
     return null
+  }
+
+  private _forwardNotifications(messages: BackendMessage[]): void {
+    for (const msg of messages) {
+      if (msg instanceof NotificationResponseMessage) {
+        this._dispatchNotification(msg.channel, msg.payload)
+      }
+    }
+  }
+
+  private _dispatchNotification(channel: string, payload: string): void {
+    const listeners = this.#notifyListeners.get(channel)
+    if (listeners) {
+      listeners.forEach((cb) => {
+        queueMicrotask(() => cb(payload))
+      })
+    }
+    this.#globalNotifyListeners.forEach((cb) => {
+      queueMicrotask(() => cb(channel, payload))
+    })
   }
 
   /**
@@ -1219,8 +1457,9 @@ export class PGlite
    * @returns True if the database is in a transaction, false otherwise
    */
   isInTransaction() {
-    const result = this.mod!._IsTransactionBlock()
-    return result !== 0
+    const target = this._getTarget()
+    if (!target.mod) return false
+    return target.mod._IsTransactionBlock() !== 0
   }
 
   /**
@@ -1228,6 +1467,7 @@ export class PGlite
    * run after every query to ensure that the filesystem is synced.
    */
   async syncToFs() {
+    if (this._sharedHost) return
     if (this.#fsSyncScheduled) {
       // A sync has been requested but has not started yet, so it will also
       // persist this caller's writes. Wait for it rather than resolving early.
@@ -1370,30 +1610,60 @@ export class PGlite
     compression?: DumpTarCompressionOptions,
     doCheckpoint = true,
   ): Promise<File | Blob> {
-    const data = await this.#queryMutex.runExclusive(async () => {
-      await this._checkReady() // a concurrent close() may have run first
-      if (doCheckpoint) await this.#doCheckpoint()
+    return await this._withPublicSchema(doCheckpoint, (target) => {
+      if (this._sharedHost && !this._schemaCreated && target.mod) {
+        try {
+          target.mod.FS.utime(
+            PGDATA + '/PG_VERSION',
+            this._createdAtMs,
+            this._createdAtMs,
+          )
+        } catch {
+          // ignore if PG_VERSION is not present
+        }
+      }
       const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
-      return this.fs!.dumpTar(dbname, compression)
+      return target.fs!.dumpTar(dbname, compression)
     })
-
-    return data
   }
 
-  /**
-   * Run a `CHECKPOINT`: write all changed data, including the position of every
-   * sequence, to the data files. A copy of the data files then starts without
-   * crash recovery. Without it, a sequence resumes at the value Postgres logged
-   * ahead (up to 32 more).
-   * Must be called with the query mutex held. It does nothing when the instance
-   * is not running or a transaction is open.
-   */
+  private async _withPublicSchema<T>(
+    doCheckpoint: boolean,
+    fn: (target: PGlite) => Promise<T>,
+  ): Promise<T> {
+    await this._checkReady()
+    const target = this._getTarget()
+    return await target.#queryMutex.runExclusive(async () => {
+      const swapSchema = this._sharedHost !== null && this._schemaCreated
+      const qSchema = quoteIdent(this._schemaName)
+      if (swapSchema) {
+        target._runSimpleSync(
+          `ALTER SCHEMA public RENAME TO _pgl_pub_bak; ALTER SCHEMA ${qSchema} RENAME TO public`,
+        )
+      }
+      try {
+        if (doCheckpoint) await this.#doCheckpoint()
+        return await fn(target)
+      } finally {
+        if (swapSchema) {
+          try {
+            target._runSimpleSync(
+              `ALTER SCHEMA public RENAME TO ${qSchema}; ALTER SCHEMA _pgl_pub_bak RENAME TO public; SET search_path TO ${qSchema}`,
+            )
+            setSharedActiveOwner(this)
+          } catch {
+            // ignore schema restore error
+          }
+        }
+      }
+    })
+  }
+
   async #doCheckpoint() {
-    // nothing is running in the instance used by initdb, and CHECKPOINT can
-    // fail inside a transaction block, which would abort the transaction
-    if (!this.#running || this.#transactionMutex.isLocked()) return
+    const target = this._getTarget()
+    if (!target.#running || target.#transactionMutex.isLocked()) return
     try {
-      await this.execProtocol(serialize.query('CHECKPOINT'), {
+      await target.execProtocol(serialize.query('CHECKPOINT'), {
         syncToFs: false,
         throwOnError: false,
       })
@@ -1402,46 +1672,25 @@ export class PGlite
     }
   }
 
-  /**
-   * Run a function in a mutex that's exclusive to queries
-   * @param fn The query to run
-   * @returns The result of the query
-   */
   _runExclusiveQuery<T>(fn: () => Promise<T>): Promise<T> {
-    return this.#queryMutex.runExclusive(fn)
+    return this._getTarget().#queryMutex.runExclusive(fn)
   }
 
-  /**
-   * Run a function in a mutex that's exclusive to transactions
-   * @param fn The function to run
-   * @returns The result of the function
-   */
   _runExclusiveTransaction<T>(fn: () => Promise<T>): Promise<T> {
-    const x = this.#transactionMutex.runExclusive(fn)
-    return x
+    return this._getTarget().#transactionMutex.runExclusive(fn)
   }
 
-  /**
-   * Clone the current instance.
-   * @param doCheckpoint Run a `CHECKPOINT` before copying, so that sequences of
-   * the clone continue where the source stopped. Defaults to `true`. Pass
-   * `false` to skip it, which is faster, but a sequence of the clone may jump
-   * ahead by up to 32 values.
-   */
   async clone(doCheckpoint = true): Promise<PGliteInterface> {
-    // hold the query mutex so that no write lands between checkpoint and copy
-    return await this.#queryMutex.runExclusive(async () => {
-      await this._checkReady()
-      if (doCheckpoint) await this.#doCheckpoint()
-      return PGlite.create({
+    return await this._withPublicSchema(doCheckpoint, (target) =>
+      PGlite.create({
         pgDataProxyFs: {
-          fs: this.Module.FS,
+          fs: target.Module.FS,
           readOnly: true,
           pgDataPath: PGDATA,
         },
         extensions: this.#extensions,
-      })
-    })
+      }),
+    )
   }
 
   _runExclusiveListen<T>(fn: () => Promise<T>): Promise<T> {
@@ -1449,7 +1698,7 @@ export class PGlite
   }
 
   callMain(args: string[]): number {
-    return this.mod!.callMain(args)
+    return this._getTarget().mod!.callMain(args)
   }
 
   #setPGliteActive(): void {
@@ -1500,6 +1749,6 @@ export class PGlite
   }
 
   copyToFS(filePath: string, data: Uint8Array, mode?: number) {
-    copyToFS(this.mod!.FS, filePath, data, mode)
+    copyToFS(this._getTarget().mod!.FS, filePath, data, mode)
   }
 }
