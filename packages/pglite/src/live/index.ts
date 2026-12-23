@@ -608,9 +608,9 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
             case 'DELETE': {
               const oldObj = rowsMap.get(obj[key])
               rowsMap.delete(obj[key])
-              // null is the starting point, we don't delete it as another insert
-              // may have happened thats replacing it
-              if (oldObj.__after__ !== null) {
+              // Only delete the link if it still points to this row, as another
+              // insert may have happened that's replacing it
+              if (afterMap.get(oldObj.__after__) === obj[key]) {
                 afterMap.delete(oldObj.__after__)
               }
               break
