@@ -803,6 +803,9 @@ importers:
       '@electric-sql/pglite':
         specifier: workspace:*
         version: link:../pglite
+      '@electric-sql/pglite-utils':
+        specifier: workspace:*
+        version: link:../pglite-utils
       '@types/emscripten':
         specifier: ^1.41.1
         version: 1.41.1
@@ -882,6 +885,9 @@ importers:
 
   packages/psql-websockets:
     devDependencies:
+      '@electric-sql/pglite-utils':
+        specifier: workspace:*
+        version: link:../pglite-utils
       '@types/emscripten':
         specifier: ^1.41.1
         version: 1.41.1

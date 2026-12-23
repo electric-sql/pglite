@@ -102,6 +102,11 @@ export interface PGliteOptions<TExtensions extends Extensions = Extensions> {
   loadDataDir?: Blob | File
   icuDataDir?: Blob | File
   initialMemory?: number
+  /**
+   * Run in a shared `WebAssembly.Memory` (one that workers can share), instead
+   * of a plain one. Needs `SharedArrayBuffer`.
+   */
+  sharedMemory?: boolean
   pgliteWasmModule?: WebAssembly.Module
   initdbWasmModule?: WebAssembly.Module
   fsBundle?: Blob | File

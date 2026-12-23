@@ -10,6 +10,10 @@ export interface PostgresMod
   stdin: (() => number | null) | null
   FS: pglUtils.FS
   wasmMemory: WebAssembly.Memory
+  // the kind of memory that `wasmMemory` is: what the runtime adapts to
+  sharedMemory: boolean
+  // makes the extensions import that kind of memory
+  setSharedMemoryImport: (bytes: Uint8Array, shared: boolean) => Uint8Array
   PROXYFS: Emscripten.FileSystemType
   MEMFS: Emscripten.FileSystemType
   IDBFS: Emscripten.FileSystemType
