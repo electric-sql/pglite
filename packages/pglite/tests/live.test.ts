@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { testEsmCjsAndDTC } from './test-utils.ts'
 import { PGliteWithLive } from '../dist/live/index.js'
 
@@ -1565,6 +1565,45 @@ await testEsmCjsAndDTC(async (importType) => {
         { id: 1, statement: 'i love pglite!' },
         { id: 3, statement: 'PGlite is da best!' },
       ])
+    })
+
+    it('live query updates when a table is truncated', async () => {
+      await db.exec(`
+        CREATE TABLE parent (id INT PRIMARY KEY);
+        CREATE TABLE child (id INT PRIMARY KEY, parent_id INT REFERENCES parent);
+        INSERT INTO parent VALUES (1), (2);
+        INSERT INTO child VALUES (1, 1), (2, 1), (3, 2);
+      `)
+
+      let childRows: any[] | undefined
+      let childChanges: any[] | undefined
+      const query = await db.live.query('SELECT * FROM child', [], (res) => {
+        childRows = res.rows
+      })
+      const changes = await db.live.changes(
+        'SELECT * FROM child ORDER BY id',
+        [],
+        'id',
+        (res) => {
+          childChanges = res
+        },
+      )
+      expect(childRows).toHaveLength(3)
+
+      // CASCADE also truncates child, which is the table being watched
+      await db.exec('TRUNCATE parent CASCADE;')
+
+      await vi.waitFor(() => {
+        expect(childRows).toEqual([])
+        expect(childChanges!.map((c) => [c.__op__, c.id])).toEqual([
+          ['DELETE', 1],
+          ['DELETE', 2],
+          ['DELETE', 3],
+        ])
+      })
+
+      await query.unsubscribe()
+      await changes.unsubscribe()
     })
   })
 
