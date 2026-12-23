@@ -16,6 +16,9 @@ export const GET = async (
 ) => {
   const { slug } = await params;
   // The last segment is always `image.png`.
+  if (slug.at(-1) !== "image.png") {
+    notFound();
+  }
   const page = source.getPage(slug.slice(0, -1));
   if (!page) {
     notFound();
