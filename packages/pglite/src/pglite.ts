@@ -920,8 +920,11 @@ export class PGlite
         this.#log('Error when exiting', e.toString())
       }
     } finally {
-      // clear mod to release memory
+      // clear mod and buffers to release memory
       this.mod = undefined
+      this.#inputData = new Uint8Array(0)
+      this.#outputData = []
+      this.#queryWriteChunks = undefined
     }
   }
 
@@ -1048,12 +1051,21 @@ export class PGlite
 
     this.#outputData = []
 
+    let result: Uint8Array
     if (this.#writeOffset) {
       // reusing the buffer might lead to unexpected behavior if a previous query has a view into the buffer
       // therefore, better return a copy of the response
-      return new Uint8Array(this.#inputData.subarray(0, this.#writeOffset))
+      result = new Uint8Array(this.#inputData.subarray(0, this.#writeOffset))
+    } else {
+      result = new Uint8Array(0)
     }
-    return new Uint8Array(0)
+
+    if (this.#inputData.length > PGlite.DEFAULT_RECV_BUF_SIZE) {
+      // release oversized receive buffers immediately rather than retaining them until the next query
+      this.#inputData = new Uint8Array(PGlite.DEFAULT_RECV_BUF_SIZE)
+    }
+
+    return result
   }
 
   /**
