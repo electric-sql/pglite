@@ -1,0 +1,60 @@
+---
+title: AI agents
+metaTitle: Using PGlite with AI coding agents
+description: Set PGlite up with a coding agent, give it the PGlite skill and the docs MCP server, and point it at Markdown versions of every page.
+---
+
+Everything on this site is written to be read by coding agents too. Hand your agent a prompt, a skill, or the docs server, and it can add PGlite to a project, use it correctly, and move the data to Neon when you're ready.
+
+## Set up PGlite with a prompt
+
+Paste this into your coding agent in the project where you want PGlite:
+
+<SetupPrompt />
+
+The agent fetches [the setup steps](/prompts/setup.md) and runs them itself. It works out the runtime and bundler, installs PGlite at matching versions, configures the bundler, creates one database module, adds a test helper, installs the skill below, and checks that a query runs.
+
+## The PGlite skill
+
+The `pglite` skill teaches an agent how to use PGlite: storage for each runtime, bundler settings, extensions and their pinned versions, testing with a database per test, the browser and the multi-tab worker, ORMs and pglite-socket, and moving to Neon. Install it in your project with the [skills CLI](https://skills.sh):
+
+<SkillInstall />
+
+The skill is also at [pglite.dev/skill.md](/skill.md). Sites and tools that read [agent skills discovery](https://agentskills.io) find it at `/.well-known/agent-skills/index.json`.
+
+## The docs MCP server
+
+A public MCP server at `https://pglite.dev/mcp` needs no sign-in. It has four tools:
+
+- `list_pages` lists every docs page.
+- `get_page` returns one page as Markdown, by URL, such as `/docs/api`.
+- `search` searches the docs.
+- `find_extensions` finds extensions by keyword or tag, with how to install and load each one.
+
+Connect Claude Code:
+
+<DocsMcpCommand />
+
+Other clients take the URL in their MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "pglite-docs": { "url": "https://pglite.dev/mcp" }
+  }
+}
+```
+
+## Markdown for every page
+
+- [`/llms.txt`](/llms.txt) says what PGlite is and how to start, lists what agents get wrong, and links every page's Markdown.
+- [`/llms-full.txt`](/llms-full.txt) has every docs page in one file.
+- Add `.md` to any docs URL, such as [`/docs/api.md`](/docs/api.md). The landing page is [`/index.md`](/index.md), and the extension catalog is [`/extensions.md`](/extensions.md).
+- Any of those pages also answers `Accept: text/markdown` at its normal URL.
+- On every docs page, **Copy Markdown** copies the page, and **Open** sends it to ChatGPT, Claude, and others.
+
+## Move a PGlite database to Neon
+
+When an app outgrows an embedded database, this prompt has the agent dump the PGlite database, get a Neon database (even without an account, through [claimable Neon](https://neon.com/auth.md?utm_source=pglite&utm_medium=docs_pglite_neon&utm_campaign=pglite)), load the dump, and switch the app's driver:
+
+<MoveToNeonPrompt />

@@ -1,0 +1,434 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "fumadocs-ui/css/shadcn.css";
+@import "fumadocs-ui/css/preset.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * PGlite's own look: its yellow on its near-black, with the elephant. Neon
+ * green only turns up where Neon does (the lockup divider, the Neon mark, the
+ * Neon section), and never next to the yellow in the same component.
+ * Dark is the default; light keeps the yellow as a fill, never as text.
+ */
+:root {
+  --background: #fbfbf8;
+  --foreground: #131517;
+  --card: #ffffff;
+  --card-foreground: #131517;
+  --popover: #ffffff;
+  --popover-foreground: #131517;
+  --primary: #f6f95c;
+  --primary-foreground: #131517;
+  --secondary: #f0f0ea;
+  --secondary-foreground: #131517;
+  --muted: #f3f3ee;
+  --muted-foreground: #5c5e63;
+  --accent: #ecece5;
+  --accent-foreground: #131517;
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: #e3e3dc;
+  --input: #cfcfc8;
+  --ring: #8a8b80;
+  --radius: 0rem;
+  --sidebar: #f6f6f1;
+  --sidebar-foreground: #131517;
+  --sidebar-primary: #131517;
+  --sidebar-primary-foreground: #f6f95c;
+  --sidebar-accent: #ecece5;
+  --sidebar-accent-foreground: #131517;
+  --sidebar-border: #e3e3dc;
+  --sidebar-ring: #8a8b80;
+
+  /* Text and lines in PGlite yellow need a darker step on light backgrounds. */
+  --brand-ink: #5c5e00;
+  --divider: rgb(0 0 0 / 0.06);
+  --faint: #6e706a;
+  --selection: rgb(246 249 92 / 0.55);
+  --shadow-button: rgb(0 0 0 / 0.1) 0 1px 2px 0;
+  --shadow-window: rgb(0 0 0 / 0.1) 0 16px 48px 0, rgb(0 0 0 / 0.1) 0 0 0 1px;
+
+  /* The Neon OSS divider: Neon green, a step darker on light. */
+  --labs-divider: #00a36c;
+  --labs-divider-glow: rgb(0 163 108 / 0.25);
+  --labs-divider-glow-lit: rgb(0 163 108 / 0.45);
+  /* Neon's logo green, per neon.com/brand, for light and dark backgrounds. */
+  --neon-logo: #37c38f;
+  --neon: #00a36c;
+}
+
+.dark {
+  --background: #131517;
+  --foreground: #f5f5ef;
+  --card: #18191c;
+  --card-foreground: #f5f5ef;
+  --popover: #18191c;
+  --popover-foreground: #f5f5ef;
+  --primary: #f6f95c;
+  --primary-foreground: #131517;
+  --secondary: #202226;
+  --secondary-foreground: #f5f5ef;
+  --muted: #1b1d20;
+  --muted-foreground: #a6a7a2;
+  --accent: #24262a;
+  --accent-foreground: #f5f5ef;
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: #2c2e33;
+  --input: #3d4046;
+  --ring: #a6a7a2;
+  --sidebar: #131517;
+  --sidebar-foreground: #f5f5ef;
+  --sidebar-primary: #f6f95c;
+  --sidebar-primary-foreground: #131517;
+  --sidebar-accent: #202226;
+  --sidebar-accent-foreground: #f5f5ef;
+  --sidebar-border: #2c2e33;
+  --sidebar-ring: #a6a7a2;
+
+  --brand-ink: #f6f95c;
+  --divider: rgb(255 255 255 / 0.07);
+  --faint: #8b8d88;
+  --selection: rgb(246 249 92 / 0.3);
+  --shadow-button: rgb(0 0 0 / 0.03) 0 7px 3px 0, rgb(0 0 0 / 0.25) 0 4px 4px 0;
+  --shadow-window:
+    rgb(0 0 0 / 0.45) 0 4px 40px 8px, var(--border) 0 0 0 1px,
+    rgb(255 255 255 / 0.12) 0 0.5px 0 0 inset;
+
+  --labs-divider: #00e599;
+  --labs-divider-glow: rgb(0 229 153 / 0.45);
+  --labs-divider-glow-lit: rgb(0 229 153 / 0.7);
+  --neon-logo: #34d59a;
+  --neon: #00e599;
+
+  color-scheme: dark;
+}
+
+/*
+ * Fumadocs draws active links and the TOC in its primary color. PGlite
+ * yellow can't be text on a light background, so light mode uses the ink.
+ */
+:root:not(.dark) {
+  --color-fd-primary: var(--brand-ink);
+  --color-fd-primary-foreground: #ffffff;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --color-brand-ink: var(--brand-ink);
+  --color-neon: var(--neon);
+  --color-neon-logo: var(--neon-logo);
+  --color-divider: var(--divider);
+  --color-faint: var(--faint);
+  --shadow-button: var(--shadow-button);
+  --shadow-window: var(--shadow-window);
+}
+
+@theme {
+  --color-brand-neon: #00e599;
+  /* Other Neon OSS projects' marks, for the project menu. */
+  --color-brand-pglite: #f6f95c;
+  --color-brand-pglite-surface: #131517;
+
+  --text-eyebrow: 11px;
+  --text-eyebrow--line-height: 1.45;
+  --text-eyebrow--letter-spacing: 0.8px;
+  --text-body: 16px;
+  --text-body--line-height: 1.6;
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 1.55;
+  --text-display: clamp(40px, 6vw, 64px);
+  --text-display--line-height: 1.05;
+  --text-section: clamp(28px, 4vw, 40px);
+  --text-section--line-height: 1.15;
+  --text-nav: 13px;
+  --text-nav--line-height: 1.4;
+
+  --tracking-display: -0.02em;
+
+  --container-page: 1200px;
+
+  --spacing-section: clamp(80px, 10vw, 120px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "calt", "kern", "liga", "ss03";
+  }
+  html {
+    @apply font-sans;
+  }
+  ::selection {
+    background: var(--selection);
+  }
+}
+
+@utility eyebrow {
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-eyebrow);
+  letter-spacing: var(--text-eyebrow--letter-spacing);
+  line-height: var(--text-eyebrow--line-height);
+  text-transform: uppercase;
+}
+
+/*
+ * The line between the Neon mark and the project name: 1px of Neon green
+ * that fades out at both ends, with a faint glow. drop-shadow follows the
+ * gradient, so the glow fades with it.
+ */
+@utility labs-divider {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--labs-divider) 35%,
+    var(--labs-divider) 65%,
+    transparent
+  );
+  filter: drop-shadow(0 0 3px var(--labs-divider-glow));
+  flex-shrink: 0;
+  height: 20px;
+  opacity: 0.8;
+  transition:
+    filter 200ms ease,
+    opacity 200ms ease;
+  width: 1px;
+}
+
+/* A little brighter while the pointer is on the lockup. */
+@utility labs-divider-lit {
+  filter: drop-shadow(0 0 5px var(--labs-divider-glow-lit));
+  opacity: 1;
+}
+
+@utility glass {
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  background: color-mix(in oklab, var(--background) 75%, transparent);
+}
+
+/* A marker class: Fumadocs' prose styles skip elements inside it. */
+@utility not-prose {
+  --pglite-not-prose: 1;
+}
+
+/*
+ * Landing hero. A faint dot grid in PGlite's ink, faded out toward the
+ * edges, over a 1px horizon in the same ink. Green stays out of the hero:
+ * `neon-horizon` belongs to the "Local to Neon" section.
+ */
+@utility hero-grid {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--brand-ink) 35%, transparent) 1px,
+    transparent 1.4px
+  );
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 70% 60% at 70% 40%,
+    #000 20%,
+    transparent 75%
+  );
+  mask-image: radial-gradient(
+    ellipse 70% 60% at 70% 40%,
+    #000 20%,
+    transparent 75%
+  );
+  opacity: 0.55;
+}
+
+@utility brand-horizon {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--brand-ink) 70%, transparent) 30%,
+    color-mix(in oklab, var(--brand-ink) 70%, transparent) 70%,
+    transparent
+  );
+  filter: drop-shadow(
+    0 0 6px color-mix(in oklab, var(--brand-ink) 45%, transparent)
+  );
+  height: 1px;
+}
+
+/* The "Local to Neon" section's top edge, in the lockup divider's green. */
+@utility neon-horizon {
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--labs-divider) 30%,
+    var(--labs-divider) 70%,
+    transparent
+  );
+  filter: drop-shadow(0 0 6px var(--labs-divider-glow-lit));
+  height: 1px;
+}
+
+/* `hero-delay-250` staggers an entrance by 250ms. */
+@utility hero-delay-* {
+  --enter-delay: calc(--value(integer) * 1ms);
+}
+
+/* Hero copy rises in; reduced motion skips it. */
+@utility hero-enter {
+  animation: hero-enter 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--enter-delay, 0ms);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@utility hero-enter-window {
+  animation: hero-enter-window 1200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--enter-delay, 0ms);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes hero-enter {
+  from {
+    filter: blur(8px);
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  to {
+    filter: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-enter-window {
+  from {
+    opacity: 0;
+    transform: translateY(48px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The cursor in the hero terminal. */
+@utility caret-blink {
+  animation: caret-blink 1.1s steps(1) infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/*
+ * The hero's elephant chain, drawn in 3D. The pointer moves --tilt-x and
+ * --tilt-y; each follower sets its own --angle, --scale and --brightness.
+ */
+@utility elephant-scene {
+  transform: translateZ(-100px) scale(1.2) rotateX(var(--tilt-x, -10deg))
+    rotateY(var(--tilt-y, -35deg));
+  transform-style: preserve-3d;
+  transition: transform 100ms ease-out;
+}
+
+@utility elephant-follower {
+  bottom: 0;
+  filter: brightness(var(--brightness, 1));
+  height: 45%;
+  left: 20%;
+  position: absolute;
+  transform: rotateY(var(--angle, 0deg)) scale(var(--scale, 1));
+  transform-origin: 0 0 -300px;
+  width: 45%;
+}
+
+/*
+ * Code highlighted with Shiki's two themes: the light colors inline, the dark
+ * ones in --shiki-dark, swapped under `.dark`. The window draws the background.
+ */
+@utility landing-code {
+  & pre,
+  & code {
+    background: transparent !important;
+  }
+
+  .dark & span {
+    color: var(--shiki-dark) !important;
+  }
+}
+
+/* The benchmark charts draw in white, so they keep a dark panel in light mode. */
+@layer base {
+  img[src^="/benchmarks/"],
+  img[src*="%2Fbenchmarks%2F"] {
+    background: #131517;
+    padding: 1rem;
+  }
+}
+
+/*
+ * pglite-repl's result tables: keep each cell on one line so long values and
+ * column names end in an ellipsis instead of wrapping or widening the table.
+ * The table itself scrolls sideways (.PGliteRepl-table-scroll).
+ */
+.PGliteRepl-root .PGliteRepl-table th,
+.PGliteRepl-root .PGliteRepl-table td {
+  max-width: min(400px, 60vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A long statement echoed back wraps inside the output instead of running off it. */
+.PGliteRepl-root .PGliteRepl-query {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
