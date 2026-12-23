@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { pglUtils } from '@electric-sql/pglite-utils'
 import {
   copyFiles,
@@ -10,7 +10,9 @@ async function main() {
   // The modules are linked to import a shared memory. They are distributed
   // importing a plain one, the default: such a module is used as it is, also
   // when it is compiled ahead (`pgliteWasmModule`, `initdbWasmModule`).
-  for (const wasm of ['./dist/pglite.wasm', './dist/initdb.wasm']) {
+  for (const file of await readdir('./dist')) {
+    if (!file.endsWith('.wasm')) continue
+    const wasm = `./dist/${file}`
     await writeFile(
       wasm,
       pglUtils.setSharedMemoryImport(await readFile(wasm), false),
