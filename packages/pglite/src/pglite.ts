@@ -339,14 +339,16 @@ export class PGlite
       fsBundleBuffer = buffer
     })
 
+    // PGlite runs in either kind of memory. This flag is the one thing that
+    // tells which: the memory, the wasm modules and the runtime all follow it.
+    const isSharedMemory = options.sharedMemory ?? false
+
     const wasmMemory = new WebAssembly.Memory({
       initial: options.initialMemory
         ? options.initialMemory / (64 * 1024)
         : 2048,
       maximum: 32768,
-      // PGlite runs in either kind of memory: what depends on it (the wasm
-      // modules, the runtime) adapts to the memory that it finds.
-      shared: options.sharedMemory ?? false,
+      shared: isSharedMemory,
     })
 
     let emscriptenOpts: Partial<PostgresMod> = {
@@ -356,6 +358,7 @@ export class PGlite
       arguments: args,
       noExitRuntime: true,
       wasmMemory: wasmMemory,
+      sharedMemory: isSharedMemory,
       setSharedMemoryImport: pglUtils.setSharedMemoryImport,
       // Provide a stdin that returns EOF to avoid browser prompt
       stdin: () => null,
@@ -381,6 +384,7 @@ export class PGlite
             imports,
             options.pgliteWasmModule ??
               (() => new URL('../release/pglite.wasm', import.meta.url)),
+            isSharedMemory,
           )
           .then(({ instance, module }) => {
             // @ts-ignore wrong type in Emscripten typings

@@ -59,7 +59,7 @@ Path to the directory for storing the Postgres database. You can provide a URI s
 - `initialMemory?: number`<br />
   The initial amount of memory in bytes to allocate for the PGlite instance. PGlite will grow the memory automatically, but if you have a particularly large database you can set this higher to prevent the pause during memory growth.
 - `sharedMemory?: boolean`<br />
-  Run PGlite in a shared `WebAssembly.Memory` (backed by a `SharedArrayBuffer`) instead of a plain one. Defaults to `false`. PGlite detects the kind of memory at startup and adapts to it. A precompiled `pgliteWasmModule` cannot be adapted: it has to be compiled from a module that imports a shared memory (see `pglUtils.setSharedMemoryImport`).
+  Run PGlite in a shared `WebAssembly.Memory` (backed by a `SharedArrayBuffer`) instead of a plain one. Defaults to `false`. PGlite adapts to the kind of memory that this option sets. A precompiled `pgliteWasmModule` cannot be adapted: it has to be compiled from a module that imports a shared memory (see `pglUtils.setSharedMemoryImport`).
 - `pgliteWasmModule?: WebAssembly.Module`<br />
   A precompiled pglite WASM module to use instead of downloading the default version, or when using a bundler that either can, or requires, loading the WASM module with a ESM import.
 - `initdbWasmModule?: WebAssembly.Module`<br />

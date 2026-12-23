@@ -169,26 +169,19 @@ export function setSharedMemoryImport(
 // compile them on subsequent calls.
 const cachedWasmModules = new Map<string, WebAssembly.Module>()
 
-/**
- * PGlite runs in the memory it is given, a shared or a plain one. Everything
- * that depends on the kind of memory finds it out from the memory itself.
- */
-export function isSharedMemory(memory: WebAssembly.Memory): boolean {
-  // (a SharedArrayBuffer, a name that does not exist everywhere)
-  return !(memory.buffer instanceof ArrayBuffer)
-}
-
 // `moduleSource` is either a precompiled module or a function returning its URL.
 // Callers that pass a precompiled module may run where `import.meta.url` is not
 // a valid base URL (for example an IIFE or CJS bundle), so the URL must not be
 // built eagerly.
 //
-// The module is made to import the kind of memory that `imports` provide (see
-// `setSharedMemoryImport`). A precompiled module cannot be changed anymore: it
-// must have been compiled from bytes that import that kind of memory already.
+// `sharedMemory` tells the kind of memory that `imports` provide, a plain one
+// by default: the module is made to import that kind (see `setSharedMemoryImport`).
+// A precompiled module cannot be changed anymore: it must have been compiled
+// from bytes that import that kind of memory already.
 export async function instantiateWasm(
   imports: WebAssembly.Imports,
   moduleSource: WebAssembly.Module | (() => URL),
+  sharedMemory = false,
 ): Promise<{
   instance: WebAssembly.Instance
   module: WebAssembly.Module
@@ -200,11 +193,9 @@ export async function instantiateWasm(
     }
   }
 
-  const memory = imports.env?.memory
-  const shared = memory instanceof WebAssembly.Memory && isSharedMemory(memory)
   const moduleUrl = moduleSource()
   // the two kinds of memory import make two different modules of one URL
-  const cacheKey = `${moduleUrl}#${shared ? 'shared' : 'plain'}`
+  const cacheKey = `${moduleUrl}#${sharedMemory ? 'shared' : 'plain'}`
   const cached = cachedWasmModules.get(cacheKey)
   if (cached) {
     return {
@@ -223,7 +214,7 @@ export async function instantiateWasm(
       startArtifactDownload(moduleUrl)
     }
     const response = await artifactDownloadPromises.get(moduleUrl.toString())
-    if (!shared) {
+    if (!sharedMemory) {
       // The modules are distributed importing a plain memory, the default:
       // there is nothing to change, the module compiles while it downloads.
       try {
@@ -239,7 +230,7 @@ export async function instantiateWasm(
     bytes = new Uint8Array(await response!.clone().arrayBuffer())
   }
   result ??= await WebAssembly.instantiate(
-    setSharedMemoryImport(bytes, shared) as BufferSource,
+    setSharedMemoryImport(bytes, sharedMemory) as BufferSource,
     imports,
   )
   cachedWasmModules.set(cacheKey, result.module)
