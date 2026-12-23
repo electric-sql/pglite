@@ -42,7 +42,7 @@ export const metadata: Metadata = {
 /**
  * Plausible, loaded the way the old VitePress site loaded it, so the existing
  * pglite.dev dashboard keeps its data. Production builds only, and not on
- * Netlify or Vercel previews. `next.config.ts` sets DEPLOY_CONTEXT.
+ * Netlify previews. `next.config.ts` sets DEPLOY_CONTEXT.
  */
 const loadAnalytics =
   process.env.NODE_ENV === "production" &&

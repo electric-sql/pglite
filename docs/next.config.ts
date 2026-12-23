@@ -48,12 +48,11 @@ const DEMO_HEADERS = [
 
 /**
  * Where this build is deployed: Netlify's CONTEXT (`production`,
- * `deploy-preview`, `branch-deploy`) or Vercel's VERCEL_ENV (`production`,
- * `preview`). Netlify only sets CONTEXT during the build, so it's inlined
- * here for pages rendered later too. A build elsewhere counts as production.
+ * `deploy-preview`, `branch-deploy`). Netlify only sets CONTEXT during the
+ * build, so it's inlined here for pages rendered later too. A build
+ * elsewhere counts as production.
  */
-const deployContext =
-  process.env.CONTEXT ?? process.env.VERCEL_ENV ?? "production";
+const deployContext = process.env.CONTEXT ?? "production";
 
 /**
  * Netlify previews and branch deploys give their own URL for canonical

@@ -33,7 +33,7 @@ The same as Copybook (`neon-solutions/copybook`): Next.js 16 (App Router), Tailw
 - `netlify.toml`'s paths are relative to the repo root, the base directory in that monorepo setup. Netlify's Next.js adapter installs itself, so don't add `@netlify/plugin-nextjs` unless you need to pin it.
 - Netlify runs `proxy.ts` before the `next.config.ts` redirects. A path that redirects must not be rewritten in the proxy.
 - The build command must stay `pnpm --filter pglite.dev build`, which runs the copy and facts scripts before `next build`. See "Examples and benchmark".
-- Only production loads Plausible. `next.config.ts` turns Netlify's `CONTEXT` or Vercel's `VERCEL_ENV` into `DEPLOY_CONTEXT` at build time.
+- Only production loads Plausible. `next.config.ts` turns Netlify's `CONTEXT` into `DEPLOY_CONTEXT` at build time.
 
 ## Examples and benchmark
 
