@@ -406,12 +406,6 @@ jobs:
             rm -rf /tmp/web/examples/pglite-tools
             cp -r /tmp/pglite-tools /tmp/web/examples/
 
-      - name: Build docs
-        working-directory: ./docs
-        run: |
-          pnpm run docs:build
-          cp -r ./.vitepress/dist/* /tmp/web/
-
       - name: Upload Demos to Github artifacts
         id: upload-demos
         uses: actions/upload-artifact@v7
@@ -483,18 +477,6 @@ jobs:
               initdb.wasm: ${{ steps.artifact_size.outputs.size_initdb_wasm }}
               initdb.js: ${{ steps.artifact_size.outputs.size_initdb_js }}
           edit-mode: append
-
-      - name: Deploy website to Netlify
-        uses: nwtgck/actions-netlify@v4.0
-        with:
-          publish-dir: '/tmp/web'
-          production-branch: master
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          deploy-message: 'Deploy PR${{ github.event.pull_request.id }}: ${{ github.event.pull_request.title }}'
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-        timeout-minutes: 1
 
   changesets-release:
     if: github.event_name == 'push'
