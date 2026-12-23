@@ -316,6 +316,7 @@ export const sql = process.env.USE_PGLITE
 :::warning Important Limitations
 
 - Multiple concurrent connections are supported through a **multiplexer** over the single conn, therefore not all cases might be covered.
+- All clients share one database session, so a session-level advisory lock (`pg_advisory_lock()`) held by one client does not block another, and any client can release it. See [Advisory locks](./api.md#advisory-locks).
 - SSL connections are **NOT** supported. For `psql`, set env var `PGSSLMODE=disable`.
   :::
 
