@@ -1,7 +1,10 @@
+import { pglUtils } from '@electric-sql/pglite-utils'
 import { checkWebSocketUrl, parseConnectionString } from './connection'
 import PsqlModFactory, { type PsqlMod } from './psqlModFactory'
 
 const PSQL_PATH = '/pglite/bin/psql'
+// what psql is linked with (-sINITIAL_MEMORY)
+const PSQL_INITIAL_MEMORY = 18 * 1024 * 1024
 
 // psql prints its prompt to stdout, like any other output. We wrap it in these
 // control characters in order to tell them apart.
@@ -108,6 +111,12 @@ export class Psql {
 
     const mod: PsqlMod = await PsqlModFactory({
       thisProgram: PSQL_PATH,
+      // a plain memory: left to itself, a -pthread build makes a shared one,
+      // and psql shares its memory with nobody
+      wasmMemory: new WebAssembly.Memory({
+        initial: PSQL_INITIAL_MEMORY / (64 * 1024),
+        maximum: 32768,
+      }),
       websocket: { url: checkWebSocketUrl(webSocketUrl), subprotocol: null },
       preRun: [
         (mod) => {
@@ -257,5 +266,10 @@ async function instantiate(
   if (!response.ok) {
     throw new Error(`Could not load psql.wasm: HTTP ${response.status}`)
   }
-  return WebAssembly.instantiate(await response.arrayBuffer(), imports)
+  // psql is linked to import a shared memory, and runs in a plain one
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  return WebAssembly.instantiate(
+    pglUtils.setSharedMemoryImport(bytes, false) as BufferSource,
+    imports,
+  )
 }

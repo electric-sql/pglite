@@ -14,6 +14,9 @@ export const ICU_DATA_PATH = PG_ROOT + '/icu'
 export const INITDB_EXE_PATH = PG_ROOT + '/bin/initdb'
 export const POSTGRES_EXE_PATH = PG_ROOT + '/bin/postgres'
 
+// what initdb is linked with (-sINITIAL_MEMORY)
+const INITDB_INITIAL_MEMORY = 18 * 1024 * 1024
+
 const pgstdoutPath = PG_ROOT + '/pgstdout'
 const pgstdinPath = PG_ROOT + '/pgstdin'
 
@@ -90,6 +93,12 @@ async function execInitdb({
     arguments: args,
     noExitRuntime: false,
     thisProgram: INITDB_EXE_PATH,
+    // a plain memory: left to itself, a -pthread build makes a shared one,
+    // and initdb shares its memory with nobody
+    wasmMemory: new WebAssembly.Memory({
+      initial: INITDB_INITIAL_MEMORY / (64 * 1024),
+      maximum: 32768,
+    }),
     // Provide a stdin that returns EOF to avoid browser prompt
     stdin: () => null,
     print: (text) => {

@@ -18,6 +18,7 @@ export interface PsqlMod {
 
 export interface PsqlModOptions {
   thisProgram: string
+  wasmMemory: WebAssembly.Memory
   /** Where emscripten's socket emulation connects to */
   websocket: { url: string; subprotocol: string | null }
   preRun: Array<(mod: PsqlMod) => void>

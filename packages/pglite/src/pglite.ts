@@ -344,8 +344,9 @@ export class PGlite
         ? options.initialMemory / (64 * 1024)
         : 2048,
       maximum: 32768,
-      // PGlite is built with -pthread: it imports a shared memory
-      // shared: true,
+      // PGlite runs in either kind of memory: what depends on it (the wasm
+      // modules, the runtime) adapts to the memory that it finds.
+      shared: options.sharedMemory ?? false,
     })
 
     let emscriptenOpts: Partial<PostgresMod> = {
@@ -355,6 +356,7 @@ export class PGlite
       arguments: args,
       noExitRuntime: true,
       wasmMemory: wasmMemory,
+      setSharedMemoryImport: pglUtils.setSharedMemoryImport,
       // Provide a stdin that returns EOF to avoid browser prompt
       stdin: () => null,
       print: (text: string) => {

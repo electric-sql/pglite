@@ -2,6 +2,8 @@ import { PGlite } from '@electric-sql/pglite'
 import PgDumpModFactory, { PgDumpMod } from './pgDumpModFactory'
 
 const dumpFilePath = '/tmp/out.sql'
+// what pg_dump is linked with (-sINITIAL_MEMORY)
+const PG_DUMP_INITIAL_MEMORY = 18 * 1024 * 1024
 
 /**
  * Creates a new Uint8Array based on two different ArrayBuffers
@@ -44,6 +46,12 @@ async function execPgDump({
 
   const emscriptenOpts: Partial<PgDumpMod> = {
     noExitRuntime: false,
+    // a plain memory: left to itself, a -pthread build makes a shared one,
+    // and pg_dump shares its memory with nobody
+    wasmMemory: new WebAssembly.Memory({
+      initial: PG_DUMP_INITIAL_MEMORY / (64 * 1024),
+      maximum: 32768,
+    }),
     print: (text) => {
       stdoutOutput += text
     },
