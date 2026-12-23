@@ -328,6 +328,9 @@ jobs:
     name: Publish website with demos
     runs-on: blacksmith-4vcpu-ubuntu-2204
     needs: [build-and-test-pglite, build-and-test-pglite-dependents]
+    # A run takes about 7 minutes. Stop a hung server or test well before
+    # GitHub's 6-hour default.
+    timeout-minutes: 45
     env:
       # Fork PRs and Dependabot get no secrets: they build and check the
       # site, but don't deploy it.
@@ -565,7 +568,7 @@ jobs:
           fi
           npx --yes "$NETLIFY_CLI" deploy --no-build --filter pglite.dev \
             --site "$NETLIFY_SITE_ID" --dir "$static" $target \
-            --message "${MESSAGE:0:200}" --json > /tmp/netlify-deploy.json
+            --message="${MESSAGE:0:200}" --json > /tmp/netlify-deploy.json
           node -e '
             const deploy = require("/tmp/netlify-deploy.json");
             console.log(`Deployed on ${deploy.deploy_url}`);
@@ -632,7 +635,7 @@ jobs:
         run: |
           npx --yes "$NETLIFY_CLI" deploy --no-build --filter pglite.dev \
             --site "$NETLIFY_SITE_ID" --dir "$GITHUB_WORKSPACE/docs/.netlify/static" \
-            --prod-if-unlocked --message "${MESSAGE:0:200}" --json > /tmp/netlify-publish.json
+            --prod-if-unlocked --message="${MESSAGE:0:200}" --json > /tmp/netlify-publish.json
           node -e '
             const deploy = require("/tmp/netlify-publish.json");
             console.log(`Deployed on ${deploy.deploy_url}`);
