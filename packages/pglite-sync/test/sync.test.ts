@@ -1798,6 +1798,71 @@ describe('pglite-sync', () => {
     shape.unsubscribe()
   })
 
+  it('inserts into the matching columns with json_to_recordset', async () => {
+    // the local table has an extra column before the synced ones
+    await pg.exec(`
+      CREATE TABLE extra_column_test (
+        local_note TEXT,
+        id INTEGER PRIMARY KEY,
+        title TEXT
+      );
+    `)
+
+    let feedMessages: (messages: MultiShapeMessage[]) => Promise<void> = async (
+      _,
+    ) => {}
+    MockMultiShapeStream.mockImplementation(() => ({
+      subscribe: vi.fn(
+        (cb: (messages: MultiShapeMessage[]) => Promise<void>) => {
+          feedMessages = (messages) =>
+            cb([
+              ...messages,
+              {
+                shape: 'shape',
+                headers: {
+                  control: 'up-to-date',
+                  global_last_seen_lsn: '0',
+                },
+              },
+            ])
+        },
+      ),
+      unsubscribeAll: vi.fn(),
+      isUpToDate: true,
+      shapes: {
+        shape: {
+          subscribe: vi.fn(),
+          unsubscribeAll: vi.fn(),
+        },
+      },
+    }))
+
+    const shape = await pg.electric.syncShapeToTable({
+      shape: {
+        url: 'http://localhost:3000/v1/shape',
+        params: { table: 'extra_column_test' },
+      },
+      table: 'extra_column_test',
+      primaryKey: ['id'],
+      initialInsertMethod: 'json',
+      shapeKey: null,
+    })
+
+    await feedMessages([
+      {
+        headers: { operation: 'insert' as const },
+        key: 'id1',
+        value: { id: 1, title: 'first' },
+        shape: 'shape',
+      },
+    ])
+
+    const result = await pg.sql`SELECT * FROM extra_column_test;`
+    expect(result.rows).toEqual([{ local_note: null, id: 1, title: 'first' }])
+
+    shape.unsubscribe()
+  })
+
   it('handles camelCase column names with json_to_recordset', async () => {
     await pg.exec(`
       CREATE TABLE IF NOT EXISTS camel_test (
