@@ -10,7 +10,10 @@ import type {
 import type { PGlite } from '../pglite.js'
 import { BasePGlite } from '../base.js'
 import { DumpTarCompressionOptions } from '../fs/tarUtils.js'
-import { BackendMessage } from '@electric-sql/pg-protocol/messages'
+import {
+  BackendMessage,
+  DatabaseError,
+} from '@electric-sql/pg-protocol/messages'
 import { pglUtils } from '@electric-sql/pglite-utils'
 
 export type PGliteWorkerOptions<E extends Extensions = Extensions> =
@@ -226,9 +229,7 @@ export class PGliteWorker
           if (message.type === 'rpc-return') {
             resolve(message.result)
           } else if (message.type === 'rpc-error') {
-            const error = new Error(message.error.message)
-            Object.assign(error, message.error)
-            reject(error)
+            reject(deserializeError(message.error))
           } else {
             reject(new Error('Invalid message'))
           }
@@ -623,7 +624,7 @@ function connectTab(tabId: string, pg: PGlite, connectedTabs: Set<string>) {
           tabChannel.postMessage({
             type: 'rpc-error',
             callId,
-            error: { message: (error as Error).message },
+            error: serializeError(error as Error),
           } satisfies WorkerRpcError)
         }
         break
@@ -633,6 +634,24 @@ function connectTab(tabId: string, pg: PGlite, connectedTabs: Set<string>) {
 
   // Send a message to the tab to let it know it's connected
   tabChannel.postMessage({ type: 'connected' })
+}
+
+// Errors lose their own properties when posted between contexts, so Postgres
+// errors are sent as plain objects and rebuilt on the other side.
+function serializeError(error: Error) {
+  // `severity` rather than `instanceof`, as the PGlite instance may come from
+  // a different copy of the module
+  return 'severity' in error
+    ? { ...error, message: error.message }
+    : { message: error.message }
+}
+
+function deserializeError(data: any): Error {
+  const error =
+    'severity' in data
+      ? new DatabaseError(data.message, data.length, data.name)
+      : new Error(data.message)
+  return Object.assign(error, data)
 }
 
 function makeWorkerApi(tabId: string, db: PGlite) {
