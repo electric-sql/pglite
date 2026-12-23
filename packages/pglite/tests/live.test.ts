@@ -535,6 +535,68 @@ await testEsmCjsAndDTC(async (importType) => {
       await unsubscribe()
     })
 
+    it('incremental query keeps the rows after a replaced row', async () => {
+      await db.exec(`
+        CREATE TABLE testTable (id INT PRIMARY KEY, position INT);
+        INSERT INTO testTable VALUES (1, 1), (2, 2), (3, 3), (4, 4);
+      `)
+
+      let rows
+      const { refresh, unsubscribe } = await db.live.incrementalQuery(
+        'SELECT * FROM testTable ORDER BY position',
+        [],
+        'id',
+        (result) => {
+          rows = result.rows
+        },
+      )
+
+      // Replace the second row with a new row at the same position
+      await db.transaction(async (tx) => {
+        await tx.exec('DELETE FROM testTable WHERE id = 2;')
+        await tx.exec('INSERT INTO testTable VALUES (5, 2);')
+      })
+      await refresh()
+
+      expect(rows).toEqual([
+        { id: 1, position: 1 },
+        { id: 5, position: 2 },
+        { id: 3, position: 3 },
+        { id: 4, position: 4 },
+      ])
+
+      await unsubscribe()
+    })
+
+    it('incremental query with a limit keeps all rows when a row moves out', async () => {
+      await db.exec(`
+        CREATE TABLE testTable (id INT PRIMARY KEY, position INT);
+        INSERT INTO testTable VALUES (1, 1), (2, 2), (3, 3), (4, 4);
+      `)
+
+      let rows
+      const { refresh, unsubscribe } = await db.live.incrementalQuery(
+        'SELECT * FROM testTable ORDER BY position LIMIT 3',
+        [],
+        'id',
+        (result) => {
+          rows = result.rows
+        },
+      )
+
+      // Move the last visible row to the end, so the fourth row takes its place
+      await db.exec('UPDATE testTable SET position = 5 WHERE id = 3;')
+      await refresh()
+
+      expect(rows).toEqual([
+        { id: 1, position: 1 },
+        { id: 2, position: 2 },
+        { id: 4, position: 4 },
+      ])
+
+      await unsubscribe()
+    })
+
     it('live incremental query on view', async () => {
       await db.exec(`
         CREATE TABLE IF NOT EXISTS testTable (
