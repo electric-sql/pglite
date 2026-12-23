@@ -178,6 +178,21 @@ export const types = {
       )
     },
     parse: (x: string): Uint8Array => {
+      if (!x.startsWith('\\x')) {
+        const bytes: number[] = []
+        for (let i = 0; i < x.length; i++) {
+          if (x[i] !== '\\') {
+            bytes.push(x.charCodeAt(i))
+          } else if (x[i + 1] === '\\') {
+            bytes.push(92)
+            i++
+          } else {
+            bytes.push(parseInt(x.slice(i + 1, i + 4), 8))
+            i += 3
+          }
+        }
+        return Uint8Array.from(bytes)
+      }
       const hexString = x.slice(2)
       return Uint8Array.from({ length: hexString.length / 2 }, (_, idx) =>
         parseInt(hexString.substring(idx * 2, (idx + 1) * 2), 16),
