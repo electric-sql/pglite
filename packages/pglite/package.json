@@ -185,7 +185,7 @@
     "@types/node-fetch": "^2.6.11",
     "async-mutex": "^0.4.1",
     "buffer": "^6.0.3",
-    "bun": "^1.1.30",
+    "bun": "^1.3.5",
     "concurrently": "^8.2.2",
     "esbuild": "^0.23.1",
     "http-server": "^14.1.1",
