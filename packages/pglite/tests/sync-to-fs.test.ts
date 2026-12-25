@@ -80,5 +80,34 @@ await testEsmCjsAndDTC(async (importType) => {
       await sleep(150)
       await pg.close()
     })
+
+    it('flushes durably before closeFs() even with relaxedDurability', async () => {
+      const events: string[] = []
+      class TrackingFS extends SlowFS {
+        async syncToFs(relaxedDurability?: boolean) {
+          events.push(`sync:${relaxedDurability}`)
+          await super.syncToFs(relaxedDurability)
+          events.push('sync-done')
+        }
+        async closeFs() {
+          events.push('close')
+          await super.closeFs()
+        }
+      }
+
+      const fs = new TrackingFS()
+      const pg = await PGlite.create({ fs, relaxedDurability: true })
+      await pg.exec('CREATE TABLE t (v int)')
+      events.length = 0
+
+      await pg.close()
+
+      const lastSync = events.lastIndexOf('sync:false')
+      const lastSyncDone = events.lastIndexOf('sync-done')
+      const closeIdx = events.indexOf('close')
+      expect(lastSync).toBeGreaterThanOrEqual(0)
+      expect(lastSyncDone).toBeGreaterThan(lastSync)
+      expect(closeIdx).toBeGreaterThan(lastSyncDone)
+    })
   })
 })

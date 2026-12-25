@@ -902,6 +902,14 @@ export class PGlite
       this.mod!.removeFunction(this.#pglite_socket_write)
     }
 
+    // Flush any writes made during shutdown (e.g. the clean checkpoint written
+    // by serialize.end() / _pgl_run_atexit_funcs()) and wait for any in-flight
+    // relaxedDurability sync before closing the filesystem.
+    await this.#fsSyncMutex.runExclusive(async () => {
+      this.#fsSyncScheduled = false
+      await this.fs!.syncToFs(false)
+    })
+
     // Close the filesystem
     await this.fs!.closeFs()
 
