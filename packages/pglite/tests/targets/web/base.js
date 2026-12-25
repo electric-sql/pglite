@@ -511,6 +511,32 @@ export function tests(env, dbFilename, target) {
     })
 
     if (dbFilename.startsWith('idb://')) {
+      it(`idb preserves SERIAL sequence across close and reopen`, async () => {
+        const res = await evaluate(async () => {
+          const { PGlite } = await import(PGLITE_PATH)
+          const name = 'idb://serial-persist'
+          let pg = new PGlite(name)
+          await pg.waitReady
+          await pg.exec(
+            'CREATE TABLE IF NOT EXISTS todo (id SERIAL PRIMARY KEY, task TEXT)',
+          )
+          const r1 = await pg.query(
+            "INSERT INTO todo (task) VALUES ('a') RETURNING id",
+          )
+          await pg.close()
+
+          pg = new PGlite(name)
+          await pg.waitReady
+          const r2 = await pg.query(
+            "INSERT INTO todo (task) VALUES ('b') RETURNING id",
+          )
+          await pg.close()
+          return [r1.rows[0].id, r2.rows[0].id]
+        })
+
+        expect(res).toEqual([1, 2])
+      })
+
       it(`idb persists a truncate`, async () => {
         const res = await evaluate(async () => {
           const { PGlite } = await import(PGLITE_PATH)
