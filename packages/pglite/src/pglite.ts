@@ -147,6 +147,7 @@ export class PGlite
   #pclose_fn: number = -1
   externalCommandStreamFd: number | null = null
   #running: boolean = false
+  #crash?: Error
 
   static readonly defaultStartParams = [
     '--single', // selects single-user mode (must be first argument)
@@ -985,6 +986,10 @@ export class PGlite
    * @returns The direct message data response produced by Postgres
    */
   execProtocolRawSync(message: Uint8Array) {
+    if (this.#crash) {
+      throw this.#crash
+    }
+
     const mod = this.mod!
 
     this.#readOffset = 0
@@ -1026,7 +1031,7 @@ export class PGlite
         } catch (e: any) {
           mod.stackRestore(sp!)
           // we catch here only the "known" exceptions
-          if (e.status === this.POSTGRES_MAIN_LONGJMP) {
+          if (e?.status === this.POSTGRES_MAIN_LONGJMP) {
             // this is the siglongjmp call that a Database exception has occured
             // the original Postgres code makes a longjmp into main, handles the exception,
             // then re-enters the processing loop
@@ -1034,6 +1039,8 @@ export class PGlite
             // that we call whenever the exception longjmp is executed
             // like this we also just need to setjmp only once, in a similar fashion to the original code.
             mod._PostgresMainLongJmp()
+          } else {
+            throw e
           }
           // even if there is an exception caused by one of the batched queries,
           // we need to continue processing the rest without throwing.
@@ -1041,9 +1048,16 @@ export class PGlite
           // and returned to the caller for handling
         }
       }
-    } finally {
       mod._PostgresSendReadyForQueryIfNecessary()
       mod._pgl_pq_flush()
+    } catch (e: any) {
+      // a trap, a stack overflow or an exit skips Postgres's own cleanup,
+      // so its memory can't be trusted and this instance must not be used again
+      this.#crash = Object.assign(
+        new Error(`Postgres crashed: ${e?.message ?? e}`),
+        { cause: e },
+      )
+      throw this.#crash
     }
 
     this.#outputData = []
