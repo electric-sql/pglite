@@ -147,7 +147,7 @@ await conn.query(`
 `)
 
 // or even with Cursor from pg-cursor
-const cursor = client.query(new Cursor('SELECT * FROM items;'))
+const cursor = client.query(new Cursor('SELECT * FROM test;'))
 
 ```
 
