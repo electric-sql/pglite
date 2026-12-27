@@ -46,7 +46,7 @@ To use the Node FS you can use one of these methods:
   ```
 - Import and pass the FS explicitly
   ```ts
-  import { NodeFS } from '@electric-sql/pglite'
+  import { NodeFS } from '@electric-sql/pglite/nodefs'
   const pg = new PGlite({
     fs: new NodeFS('./path/to/datadir/'),
   })
