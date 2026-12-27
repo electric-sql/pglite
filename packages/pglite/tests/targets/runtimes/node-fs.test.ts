@@ -40,4 +40,11 @@ describe('NODEFS', () => {
     await pg2.close()
     await fs.rm(folderPath, { force: true, recursive: true })
   })
+
+  it('creates missing parent folders of the data dir', async () => {
+    const pg = await PGlite.create(`${folderPath}/not/there/yet`)
+    const res = await pg.query('SELECT 1 AS one;')
+    expect(res.rows).toEqual([{ one: 1 }])
+    await pg.close()
+  })
 })
