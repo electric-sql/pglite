@@ -12,7 +12,7 @@ export class NodeFS extends EmscriptenBuiltinFilesystem {
     super(dataDir)
     this.rootDir = path.resolve(dataDir)
     if (!fs.existsSync(path.join(this.rootDir))) {
-      fs.mkdirSync(this.rootDir)
+      fs.mkdirSync(this.rootDir, { recursive: true })
     }
   }
 
