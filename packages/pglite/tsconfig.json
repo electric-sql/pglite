@@ -11,5 +11,5 @@
       ]
     }
   },
-  "include": ["src", "tsup.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests/*.test-d.ts", "tsup.config.ts", "vitest.config.ts"]
 }
