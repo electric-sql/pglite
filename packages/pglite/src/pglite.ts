@@ -1019,14 +1019,20 @@ export class PGlite
         this.#readOffset < message.length ||
         mod._pq_buffer_remaining_data() > 0
       ) {
+        const prevReadOffset = this.#readOffset
+        const prevRemaining = mod._pq_buffer_remaining_data()
         let sp: number
         try {
           sp = mod.stackSave()
           mod._PostgresMainLoopOnce()
-        } catch (e: any) {
+        } catch (e: unknown) {
           mod.stackRestore(sp!)
+          const status =
+            typeof e === 'object' && e !== null && 'status' in e
+              ? e.status
+              : undefined
           // we catch here only the "known" exceptions
-          if (e.status === this.POSTGRES_MAIN_LONGJMP) {
+          if (status === this.POSTGRES_MAIN_LONGJMP) {
             // this is the siglongjmp call that a Database exception has occured
             // the original Postgres code makes a longjmp into main, handles the exception,
             // then re-enters the processing loop
@@ -1034,19 +1040,32 @@ export class PGlite
             // that we call whenever the exception longjmp is executed
             // like this we also just need to setjmp only once, in a similar fashion to the original code.
             mod._PostgresMainLongJmp()
+          } else if (status === this.PGLITE_EXIT_ALIVE) {
+            throw new Error(
+              'Postgres backend exited unexpectedly while processing wire protocol message (incomplete or malformed message)',
+            )
+          } else {
+            throw e
           }
           // even if there is an exception caused by one of the batched queries,
           // we need to continue processing the rest without throwing.
           // the first error will be saved in this.#currentDatabaseError
           // and returned to the caller for handling
         }
+        if (
+          this.#readOffset === prevReadOffset &&
+          mod._pq_buffer_remaining_data() === prevRemaining
+        ) {
+          throw new Error(
+            'Postgres backend made no progress while processing wire protocol message',
+          )
+        }
       }
-    } finally {
       mod._PostgresSendReadyForQueryIfNecessary()
       mod._pgl_pq_flush()
+    } finally {
+      this.#outputData = []
     }
-
-    this.#outputData = []
 
     if (this.#writeOffset) {
       // reusing the buffer might lead to unexpected behavior if a previous query has a view into the buffer

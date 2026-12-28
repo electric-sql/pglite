@@ -85,4 +85,22 @@ describe('exec protocol', () => {
     expect(result.length).toBeGreaterThan(0)
     expect(chunks.length).toEqual(seen)
   })
+
+  it('should throw instead of hanging on a truncated wire message', async () => {
+    const badDb = await PGlite.create()
+    const full = serialize.query('SELECT 1')
+    const truncated = full.subarray(0, full.byteLength - 2)
+
+    try {
+      expect(() => badDb.execProtocolRawSync(truncated)).toThrow(
+        /exited unexpectedly|made no progress/,
+      )
+      // Subsequent call after backend EOF must also fail fast rather than loop forever
+      expect(() =>
+        badDb.execProtocolRawSync(serialize.query('SELECT 1')),
+      ).toThrow(/exited unexpectedly|made no progress/)
+    } finally {
+      await badDb.close()
+    }
+  })
 })
