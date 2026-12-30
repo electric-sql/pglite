@@ -3,6 +3,25 @@ import { query as buildQuery } from '@electric-sql/pglite/template'
 import { useEffect, useRef, useState } from 'react'
 import { usePGlite } from './provider'
 
+// Turns a flat array or object into a string, so that one written inline equals
+// the one from the last render. Anything else is compared by reference.
+function comparable(param: unknown) {
+  if (typeof param !== 'object' || param === null) return param
+  const isArray = Array.isArray(param)
+  if (!isArray && Object.getPrototypeOf(param) !== Object.prototype) {
+    return param
+  }
+  const entries = Object.entries(param)
+  if (entries.some(([, value]) => value === Object(value))) return param
+  const values = entries.map(([key, value]) => [
+    key,
+    typeof value,
+    String(value),
+  ])
+  // Postgres rejects \0 in a string, so no working string param equals this.
+  return '\0' + JSON.stringify([isArray && param.length, values])
+}
+
 function paramsEqual(
   a1: unknown[] | undefined | null,
   a2: unknown[] | undefined | null,
@@ -23,7 +42,8 @@ function useLiveQueryImpl<T = { [key: string]: unknown }>(
   key?: string,
 ): Omit<LiveQueryResults<T>, 'affectedRows'> | undefined {
   const db = usePGlite()
-  const paramsRef = useRef(params)
+  const comparables = params?.map(comparable)
+  const paramsRef = useRef({ params, comparables })
   const liveQueryRef = useRef<LiveQuery<T> | undefined>(undefined)
   let liveQuery: LiveQuery<T> | undefined
   let liveQueryChanged = false
@@ -36,11 +56,10 @@ function useLiveQueryImpl<T = { [key: string]: unknown }>(
     liveQuery?.initialResults,
   )
 
-  let currentParams = paramsRef.current
-  if (!paramsEqual(paramsRef.current, params)) {
-    paramsRef.current = params
-    currentParams = params
+  if (!paramsEqual(paramsRef.current.comparables, comparables)) {
+    paramsRef.current = { params, comparables }
   }
+  const current = paramsRef.current
 
   /* eslint-disable @eslint-react/hooks-extra/no-direct-set-state-in-use-effect */
   useEffect(() => {
@@ -52,8 +71,8 @@ function useLiveQueryImpl<T = { [key: string]: unknown }>(
     if (typeof query === 'string') {
       const ret =
         key !== undefined
-          ? db.live.incrementalQuery<T>(query, currentParams, key, cb)
-          : db.live.query<T>(query, currentParams, cb)
+          ? db.live.incrementalQuery<T>(query, current.params, key, cb)
+          : db.live.query<T>(query, current.params, cb)
 
       return () => {
         cancelled = true
@@ -80,7 +99,7 @@ function useLiveQueryImpl<T = { [key: string]: unknown }>(
     } else {
       throw new Error('Should never happen')
     }
-  }, [db, key, query, currentParams, liveQuery])
+  }, [db, key, query, current, liveQuery])
   /* eslint-enable @eslint-react/hooks-extra/no-direct-set-state-in-use-effect */
 
   if (liveQueryChanged && liveQuery) {
