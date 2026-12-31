@@ -21,5 +21,8 @@ PGlite has two main layers. Keep changes in the layer that owns the behavior; av
 
 ### Extension development
 
-Using PostgreSQL extensions directly with PGlite is possible after porting them. A porting primer exists in `docs/extensions/development.md`. As much as possible, porting an extension should not modify the core PGlite code or the PostgreSQL code used by PGlite.
+Using PostgreSQL extensions directly with PGlite is possible after porting them. A porting primer exists in `docs/content/docs/extensions/development.mdx` (https://pglite.dev/docs/extensions/development). As much as possible, porting an extension should not modify the core PGlite code or the PostgreSQL code used by PGlite.
 
+## Website
+
+The pglite.dev website and docs are the Next.js site in `docs/` (the `pglite.dev` workspace package). Docs pages are MDX in `docs/content/docs`. `docs/AGENTS.md` covers its stack, design rules and deployment; read it before changing anything in `docs/`. The agent skill is `skills/pglite/`, which the site also serves.

@@ -307,26 +307,35 @@ jobs:
       - name: Build pg-protocol
         run: pnpm --filter "@electric-sql/pg-protocol" build
 
-      # docs needs it, but it doesn't depend on pglite, so the filters below skip it
+      # It doesn't depend on pglite, so the filters below skip it
       - name: Build, typecheck and test psql-websockets
         run: |
           pnpm --filter "@electric-sql/psql-websockets" build
           pnpm --filter "@electric-sql/psql-websockets" typecheck
           pnpm --filter "@electric-sql/psql-websockets" test
 
+      # The website (docs/) is built and checked once, in publish-website-with-demos.
       - name: Build packages
-        run: pnpm --filter="...^pglite" build
+        run: pnpm --filter="...^pglite" --filter="!pglite.dev" build
 
       - name: Typecheck packages
-        run: pnpm --filter="...^pglite" typecheck
+        run: pnpm --filter="...^pglite" --filter="!pglite.dev" typecheck
 
       - name: Test packages
-        run: pnpm --filter="...^pglite" test
+        run: pnpm --filter="...^pglite" --filter="!pglite.dev" test
 
   publish-website-with-demos:
     name: Publish website with demos
     runs-on: blacksmith-4vcpu-ubuntu-2204
     needs: [build-and-test-pglite, build-and-test-pglite-dependents]
+    # A run takes about 7 minutes. Stop a hung server or test well before
+    # GitHub's 6-hour default.
+    timeout-minutes: 45
+    env:
+      # Fork PRs and Dependabot get no secrets: they build and check the
+      # site, but don't deploy it.
+      HAS_NETLIFY: ${{ secrets.NETLIFY_AUTH_TOKEN != '' && secrets.NETLIFY_SITE_ID != '' }}
+      NETLIFY_CLI: netlify-cli@27.30.2
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -337,6 +346,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      - name: Check the lockfile only resolves from public hosts
+        run: node docs/scripts/check-lockfile.mjs
 
       - name: Download PGlite build artifacts
         uses: actions/download-artifact@v8
@@ -362,6 +374,12 @@ jobs:
           name: pglite-tools-release-files-node-v22.x
           path: ./packages/pglite-tools/release
 
+      - name: Download pglite-tools dist artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: pglite-tools-dist-node-v22.x
+          path: ./packages/pglite-tools/dist
+
       - name: Download pglite-extensions build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -377,47 +395,82 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build REPL and benchmark packages needed for examples
-        run: pnpm --filter "@electric-sql/pglite-react" --filter "@electric-sql/pglite-repl" --filter "@electric-sql/psql-websockets" --filter "benchmark"  build
+      - name: Build the REPL the website and the examples load
+        run: pnpm --filter "@electric-sql/pglite-react" --filter "@electric-sql/pglite-repl" build
 
-      - name: Download PGlite web build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: pglite-interim-build-files-node-v22.x
-          path: /tmp/web
-
-      - name: Download pglite-tools dist artifacts to tmp
-        uses: actions/download-artifact@v8
-        with:
-          name: pglite-tools-dist-node-v22.x
-          path: /tmp/pglite-tools
-
-      - name: Build demo site
-        env:
-          PGSRC: ${{ github.workspace }}/postgres-pglite
-          POSTGRES_PGLITE_OUT: ${{ github.workspace }}/packages/pglite/release
-          PGLITE: ${{ github.workspace }}/packages/pglite
-        working-directory: ${{ github.workspace }}
-        run: |
-            mkdir -p /tmp/web/examples/ /tmp/web/dist /tmp/web/benchmark
-            cp -r ${PGLITE}/dist/* /tmp/web/dist/
-            cp -r ${PGLITE}/examples/* /tmp/web/examples/
-            cp -r ${{ github.workspace }}/packages/benchmark/dist/* /tmp/web/benchmark/
-            rm -rf /tmp/web/examples/pglite-tools
-            cp -r /tmp/pglite-tools /tmp/web/examples/
-
-      - name: Build docs
+      - name: Check the website's generated files and types
         working-directory: ./docs
         run: |
-          pnpm run docs:build
-          cp -r ./.vitepress/dist/* /tmp/web/
+          pnpm extension-loaders --check
+          pnpm check:copy
+          pnpm typecheck
+
+      # Production on pushes to main, a preview at pr-<number>--pglite.netlify.app
+      # on pull requests, and a preview per run when started by hand.
+      - name: Choose where the website deploys
+        id: target
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ]; then
+            echo "context=production" >> "$GITHUB_OUTPUT"
+            echo "alias=" >> "$GITHUB_OUTPUT"
+            echo "url=https://pglite.dev" >> "$GITHUB_OUTPUT"
+          else
+            if [ -n "$PR_NUMBER" ]; then alias="pr-$PR_NUMBER"; else alias="run-$RUN_NUMBER"; fi
+            echo "context=deploy-preview" >> "$GITHUB_OUTPUT"
+            echo "alias=$alias" >> "$GITHUB_OUTPUT"
+            echo "url=https://$alias--pglite.netlify.app" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the website for Netlify
+        shell: bash
+        env:
+          CONTEXT_NAME: ${{ steps.target.outputs.context }}
+          SITE_URL: ${{ steps.target.outputs.url }}
+        run: |
+          # Previews point canonical links, llms.txt and the MCP server card
+          # at themselves. Production keeps the site's default, pglite.dev.
+          if [ "$CONTEXT_NAME" != "production" ]; then
+            export NEXT_PUBLIC_SITE_URL="$SITE_URL"
+          fi
+          npx --yes "$NETLIFY_CLI" build --offline --filter pglite.dev --context "$CONTEXT_NAME"
+
+      - name: Check old URLs, links and the agent surface
+        working-directory: ./docs
+        run: |
+          pnpm start --port 3100 &
+          for _ in $(seq 30); do
+            curl --fail --silent --output /dev/null http://localhost:3100/robots.txt && break
+            sleep 1
+          done
+          pnpm check:links http://localhost:3100
+          pnpm check:agents http://localhost:3100
+
+      - name: Install Playwright's Chromium
+        working-directory: ./docs
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Smoke, accessibility and example tests
+        working-directory: ./docs
+        run: pnpm test:e2e
 
       - name: Upload Demos to Github artifacts
         id: upload-demos
         uses: actions/upload-artifact@v7
         with:
           name: pglite-demos
-          path: /tmp/web/**
+          path: |
+            docs/public/dist
+            docs/public/examples
+            docs/public/benchmark
+            docs/public/pglite.*
+            docs/public/initdb.*
+            docs/public/*.tar.gz
           retention-days: 30
 
       - name: Find Comment
@@ -476,7 +529,7 @@ jobs:
           comment-id: ${{ steps.sizes.outputs.comment-id }}
           issue-number: ${{ github.event.pull_request.number }}
           body: |
-            - Artifacts sizes: 
+            - Artifacts sizes:
               pglite.wasm: ${{ steps.artifact_size.outputs.size_pglite_wasm }}
               pglite.data: ${{ steps.artifact_size.outputs.size_pglite_data }}
               pglite.js: ${{ steps.artifact_size.outputs.size_pglite_js }}
@@ -484,17 +537,111 @@ jobs:
               initdb.js: ${{ steps.artifact_size.outputs.size_initdb_js }}
           edit-mode: append
 
+      # The build above made the Next.js server function and the proxy's edge
+      # function in docs/.netlify; this uploads them with the static files.
+      # The static files (public/ and .next/static) are in docs/.netlify/static:
+      # the Next.js runtime only swaps them into the publish directory while
+      # `netlify build` runs, so a later `deploy --no-build` has to name them.
+      # Every deploy starts as a draft (or the PR's alias), and is checked
+      # below before main publishes it.
       - name: Deploy website to Netlify
-        uses: nwtgck/actions-netlify@v4.0
-        with:
-          publish-dir: '/tmp/web'
-          production-branch: master
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          deploy-message: 'Deploy PR${{ github.event.pull_request.id }}: ${{ github.event.pull_request.title }}'
+        id: deploy
+        if: env.HAS_NETLIFY == 'true'
+        shell: bash
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-        timeout-minutes: 1
+          CONTEXT_NAME: ${{ steps.target.outputs.context }}
+          ALIAS: ${{ steps.target.outputs.alias }}
+          MESSAGE: ${{ github.event.pull_request.title || github.event.head_commit.message || github.sha }}
+        run: |
+          static="$GITHUB_WORKSPACE/docs/.netlify/static"
+          for file in _next/static examples/basic.html benchmark/index.html dist/pglite.wasm pglite.wasm; do
+            if [ ! -e "$static/$file" ]; then
+              echo "::error::$static/$file is missing, so the deploy would 404 on it"
+              exit 1
+            fi
+          done
+          target=""
+          if [ "$CONTEXT_NAME" != "production" ]; then
+            target="--alias=$ALIAS"
+          fi
+          npx --yes "$NETLIFY_CLI" deploy --no-build --filter pglite.dev \
+            --site "$NETLIFY_SITE_ID" --dir "$static" $target \
+            --message="${MESSAGE:0:200}" --json > /tmp/netlify-deploy.json
+          node -e '
+            const deploy = require("/tmp/netlify-deploy.json");
+            console.log(`Deployed on ${deploy.deploy_url}`);
+            require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `url=${deploy.deploy_url}\n`);
+          '
+        timeout-minutes: 15
+
+      - name: Find Comment for the website preview
+        uses: peter-evans/find-comment@v4
+        id: preview
+        if: github.event_name == 'pull_request' && steps.deploy.outcome == 'success'
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          comment-author: 'github-actions[bot]'
+          body-includes: "- Website preview:"
+
+      - name: Create or update the website preview comment
+        uses: peter-evans/create-or-update-comment@v5
+        if: github.event_name == 'pull_request' && steps.deploy.outcome == 'success'
+        continue-on-error: true
+        with:
+          comment-id: ${{ steps.preview.outputs.comment-id }}
+          issue-number: ${{ github.event.pull_request.number }}
+          body: |
+            - Website preview: ${{ steps.target.outputs.url }}
+          edit-mode: replace
+
+      - name: Check the deploy's old URLs, links and agent surface
+        if: steps.deploy.outcome == 'success'
+        working-directory: ./docs
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          # The home page's first stylesheet and script, from .next/static.
+          assets=$(curl -fsS "$DEPLOY_URL/" | grep -oE '/_next/static/[^"]+\.(css|js)' | sort -u)
+          for ext in css js; do
+            asset=$(echo "$assets" | grep -m1 "\.$ext$" || true)
+            if [ -z "$asset" ]; then
+              echo "::error::The home page links no .$ext file from /_next/static"
+              exit 1
+            fi
+            curl -fsS -o /dev/null -w "%{http_code} %{content_type} $asset\n" "$DEPLOY_URL$asset"
+          done
+          pnpm check:links "$DEPLOY_URL"
+          pnpm check:agents "$DEPLOY_URL"
+
+      - name: Smoke, accessibility and example tests on the deploy
+        if: steps.deploy.outcome == 'success'
+        working-directory: ./docs
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ steps.deploy.outputs.url }}
+        run: pnpm test:e2e
+
+      # On main, publish the checked deploy to pglite.dev, unless someone
+      # locked publishing in Netlify (to hold a rollback). The files are
+      # already uploaded, so this only uploads what changed: nothing.
+      - name: Publish website to pglite.dev
+        if: steps.deploy.outcome == 'success' && steps.target.outputs.context == 'production'
+        shell: bash
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          MESSAGE: ${{ github.event.head_commit.message || github.sha }}
+        run: |
+          npx --yes "$NETLIFY_CLI" deploy --no-build --filter pglite.dev \
+            --site "$NETLIFY_SITE_ID" --dir "$GITHUB_WORKSPACE/docs/.netlify/static" \
+            --prod-if-unlocked --message="${MESSAGE:0:200}" --json > /tmp/netlify-publish.json
+          node -e '
+            const deploy = require("/tmp/netlify-publish.json");
+            console.log(`Deployed on ${deploy.deploy_url}`);
+            if (deploy.url) console.log(`Published on ${deploy.url}`);
+          '
+        timeout-minutes: 15
 
   changesets-release:
     if: github.event_name == 'push'

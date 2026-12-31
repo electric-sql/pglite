@@ -1,0 +1,26 @@
+# pglite.dev on Netlify.
+#
+# The pglite repo's CI builds and deploys the site with the Netlify CLI, from
+# the repo root:
+#
+#   netlify build --filter pglite.dev
+#   netlify deploy --no-build --filter pglite.dev --dir docs/.netlify/static
+#
+# The --dir matters. The Next.js adapter collects the static files (public/
+# and .next/static) in docs/.netlify/static, and swaps them into the publish
+# directory only while `netlify build` runs. Without --dir, a separate deploy
+# uploads .next itself, and every static file 404s.
+#
+# Paths here are relative to the repo root, the base directory in that
+# monorepo setup. Netlify adds its Next.js adapter (@netlify/plugin-nextjs,
+# OpenNext) for Next.js sites, so there's no [[plugins]] block. Add one, and
+# the package, only to pin a version. Node is the runner's (see .node-version).
+
+[build]
+# `pnpm build` copies the examples, the benchmark and the PGlite build into
+# public/ and measures the PGlite facts before `next build`. Keep it.
+command = "pnpm --filter pglite.dev build"
+publish = "docs/.next"
+
+[build.environment]
+NEXT_TELEMETRY_DISABLED = "1"
