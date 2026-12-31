@@ -939,6 +939,7 @@ export class PGlite
    * @param file The file to handle
    */
   async _handleBlob(blob?: File | Blob) {
+    this.#queryWriteChunks = undefined
     this.#queryReadBuffer = blob ? await blob.arrayBuffer() : undefined
   }
 
