@@ -81,6 +81,15 @@ describe('serializer', () => {
       expect(actual).toEqual(expected)
     })
 
+    it('ignores non-array types objects', () => {
+      const text = 'select $1::int'
+      const types = { getTypeParser: () => Number, length: 1 }
+      // @ts-expect-error parse() is typed for number[] OIDs, but pg passes a JS result parser object
+      expect(serialize.parse({ text, types })).toEqual(
+        serialize.parse({ text }),
+      )
+    })
+
     it('with multiple parameters', () => {
       const actual = serialize.parse({
         name: 'force',
