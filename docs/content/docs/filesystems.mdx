@@ -59,6 +59,36 @@ To use the Node FS you can use one of these methods:
 | ---- | --- | ---- | ------ | ------ | ------- |
 | ✓    | ✓   | ✓    |        |        |         |
 
+### Reopening a database from another Node.js process
+
+Use one PGlite instance at a time for a given data directory. Wait for [`pg.close()`](/docs/api#close) to finish in the first process before opening that directory in the second.
+
+Save this as `report.mjs` in a project with `@electric-sql/pglite` installed. Start with no `report-db` directory next to the script.
+
+```js
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+
+const dataDir = fileURLToPath(new URL("./report-db", import.meta.url));
+const pg = await PGlite.create(dataDir);
+try {
+  if (process.argv[2] === "save") {
+    await pg.exec("CREATE TABLE report AS SELECT 2 AS overdue");
+  } else {
+    const { rows } = await pg.query("SELECT overdue FROM report");
+    console.log(rows[0].overdue);
+  }
+} finally {
+  await pg.close();
+}
+```
+
+```sh
+node report.mjs save && node report.mjs
+```
+
+The first process saves the count and closes the database. The second opens the same directory and prints `2`. Both processes use the directory next to the script, even if you change working directories.
+
 ## IndexedDB FS
 
 The [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) FS persists the database to IndexedDB in the browser. It's a layer over the in-memory filesystem, loading all files for the database into memory on start, and flushing them to IndexedDB after each query if they have changed.
