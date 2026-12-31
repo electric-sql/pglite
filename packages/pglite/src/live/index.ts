@@ -404,7 +404,7 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                           ({ column_name }) =>
                             `CASE
                               WHEN curr."${column_name}" IS DISTINCT FROM prev."${column_name}" 
-                              THEN '${column_name}' 
+                              THEN '${column_name.replace(/'/g, "''")}' 
                               ELSE NULL 
                               END`,
                         )
