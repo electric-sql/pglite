@@ -155,9 +155,10 @@ export abstract class BasePGlite
     `)
 
     for (const type of types.rows) {
-      this.serializers[type.typarray] = (x) =>
+      // The caller may have supplied a handler for the array OID itself.
+      this.serializers[type.typarray] ??= (x) =>
         arraySerializer(x, this.serializers[type.oid], type.typarray)
-      this.parsers[type.typarray] = (x) =>
+      this.parsers[type.typarray] ??= (x) =>
         arrayParser(x, this.parsers[type.oid], type.typarray)
     }
   }
