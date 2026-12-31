@@ -15,4 +15,4 @@ Then open `http://localhost:8000/index.html` for the benchmarks based on the wa-
 
 There is also a script `baseline.ts` that generates a set of native baseline results for the wa-sqlite benchmark suite. This can be run with `npx tsx baseline.ts`.
 
-There is a [writeup of the benchmarks in the docs](../../docs/benchmarks.md).
+There is a [writeup of the benchmarks in the docs](https://pglite.dev/docs/benchmarks).
