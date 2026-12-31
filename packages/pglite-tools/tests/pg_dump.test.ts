@@ -136,6 +136,36 @@ describe('pgDump', () => {
     expect(initialSearchPath).toEqual(finalSearchPath)
   })
 
+  it('should not leave a transaction open', async () => {
+    await pg.exec('CREATE TABLE test (id INT PRIMARY KEY);')
+
+    await pgDump({ pg })
+
+    // Rolls back everything since the dump if its transaction is still open
+    await pg.exec('INSERT INTO test VALUES (1);')
+    await pg.exec('ROLLBACK;')
+
+    const result = await pg.query('SELECT * FROM test')
+    expect(result.rows).toEqual([{ id: 1 }])
+  })
+
+  it('should dump a database that was restored from a dump', async () => {
+    await pg.exec('CREATE TABLE test (id INT PRIMARY KEY);')
+    const dump = await pgDump({ pg })
+
+    const pg2 = await PGlite.create()
+    // Restoring a dump sets search_path to an empty string
+    await pg2.exec(await dump.text())
+
+    const dump2 = await pgDump({ pg: pg2 })
+    expect(await dump2.text()).toContain('CREATE TABLE public.test')
+
+    const searchPath = await pg2.query('SHOW SEARCH_PATH;')
+    expect(searchPath.rows).toEqual([{ search_path: '' }])
+
+    await pg2.close()
+  })
+
   it('specify datadir: should dump a database with tables and data', async () => {
     const dataDir = '/tmp/pg_dump_pglite_data_dir'
     await fs.rm(dataDir, { force: true, recursive: true })

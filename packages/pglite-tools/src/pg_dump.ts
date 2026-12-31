@@ -178,8 +178,10 @@ export async function pgDump({
     args: [...(args ?? []), ...baseArgs],
   })
 
+  // pg_dump leaves its read-only transaction open, as it expects disconnecting to end it
+  await pg.exec(`ROLLBACK`)
   await pg.exec(`DEALLOCATE ALL`)
-  await pg.exec(`SET SEARCH_PATH = ${searchPath}`)
+  await pg.query(`SELECT set_config('search_path', $1, false)`, [searchPath])
   const newSearchPath = await pg.query<{ search_path: string }>(
     'SHOW SEARCH_PATH;',
   )
