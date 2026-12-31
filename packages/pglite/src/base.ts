@@ -262,6 +262,7 @@ export abstract class BasePGlite
       await this._handleBlob(options?.blob)
 
       let results = []
+      let failed = false
 
       try {
         const parseResults = await this.#execProtocolNoSync(
@@ -307,6 +308,7 @@ export abstract class BasePGlite
           )),
         ]
       } catch (e) {
+        failed = true
         if (e instanceof DatabaseError) {
           const pgError = makePGliteError({ e, options, params, query })
           throw pgError
@@ -319,6 +321,10 @@ export abstract class BasePGlite
             options,
           )),
         )
+        if (failed) {
+          await this._cleanupBlob()
+          await this._getWrittenBlob()
+        }
       }
 
       await this._cleanupBlob()
@@ -346,12 +352,14 @@ export abstract class BasePGlite
       this.#log('runExec', query, options)
       await this._handleBlob(options?.blob)
       let results = []
+      let failed = false
       try {
         results = await this.#execProtocolNoSync(
           serializeProtocol.query(query),
           options,
         )
       } catch (e) {
+        failed = true
         if (e instanceof DatabaseError) {
           const pgError = makePGliteError({
             e,
@@ -369,8 +377,12 @@ export abstract class BasePGlite
             options,
           )),
         )
+        if (failed) {
+          await this._cleanupBlob()
+          await this._getWrittenBlob()
+        }
       }
-      this._cleanupBlob()
+      await this._cleanupBlob()
       if (!this.#inTransaction) {
         await this.syncToFs()
       }
