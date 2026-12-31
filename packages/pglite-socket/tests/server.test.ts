@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { spawn, ChildProcess } from 'node:child_process'
 import { createConnection } from 'net'
 import { createInterface } from 'node:readline'
+import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import postgres from 'postgres'
@@ -287,6 +288,30 @@ describe('Server Script Tests', () => {
       )
       return { code, stdout }
     }
+
+    it.skipIf(
+      !Object.values(networkInterfaces())
+        .flat()
+        .some((i) => i?.address === '::1'),
+    )(
+      'passes a valid IPv6 DATABASE_URL to the child process',
+      async () => {
+        const { code, stdout } = await runServer([
+          '--host=::1',
+          '--include-database-url',
+          '--exit-after-run',
+          '--run',
+          'node -p process.env.DATABASE_URL',
+        ])
+        expect(code).toBe(0)
+        const url = new URL(
+          stdout.find((line) => line.startsWith('postgresql://'))!,
+        )
+        expect(url.hostname).toBe('[::1]')
+        expect(Number(url.port)).toBeGreaterThan(0)
+      },
+      10000,
+    )
 
     it('should run the command through a shell and exit with it when --exit-after-run is set', async () => {
       const { code, stdout } = await runServer([

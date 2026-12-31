@@ -146,9 +146,9 @@ class PGLiteServerRunner {
     }
   }
 
-  private createDatabaseUrl(address: ListeningAddress): string {
-    if ('path' in address) {
-      const { path } = address
+  private createDatabaseUrl(server: PGLiteSocketServer): string {
+    if (this.config.path) {
+      const path = this.config.path
       // Unix socket connection
       const socketDir = path.endsWith('/.s.PGSQL.5432')
         ? path.slice(0, -13)
@@ -156,8 +156,7 @@ class PGLiteServerRunner {
       return `postgresql://postgres:postgres@/postgres?host=${encodeURIComponent(socketDir)}`
     } else {
       // TCP connection
-      const { host, port } = address
-      return `postgresql://postgres:postgres@${host}:${port}/postgres`
+      return `postgresql://postgres:postgres@${server.getServerConn()}/postgres`
     }
   }
 
@@ -243,13 +242,14 @@ class PGLiteServerRunner {
       throw new Error('Server or subprocess manager not initialized')
     }
 
-    this.server.addEventListener('listening', (event) => {
+    const server = this.server
+    server.addEventListener('listening', (event) => {
       const detail = (event as CustomEvent<ListeningAddress>).detail
       console.log(`PGLiteSocketServer listening on ${JSON.stringify(detail)}`)
 
       // Run the command after server starts listening
       if (this.config.runCommand && this.subprocessManager) {
-        const databaseUrl = this.createDatabaseUrl(detail)
+        const databaseUrl = this.createDatabaseUrl(server)
         this.subprocessManager.spawn(
           this.config.runCommand,
           databaseUrl,

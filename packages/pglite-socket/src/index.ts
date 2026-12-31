@@ -1,5 +1,5 @@
 import type { PGlite } from '@electric-sql/pglite'
-import { type Server, type Socket, createServer } from 'net'
+import { type Server, type Socket, createServer, isIPv6 } from 'net'
 
 // Connection queue timeout in milliseconds
 export const CONNECTION_QUEUE_TIMEOUT = 60000 // 60 seconds
@@ -717,7 +717,8 @@ export class PGLiteSocketServer extends EventTarget {
 
   public getServerConn(): string {
     if (this.path) return this.path
-    return `${this.host}:${this.port}`
+    const host = this.host && isIPv6(this.host) ? `[${this.host}]` : this.host
+    return `${host}:${this.port}`
   }
 
   public async stop(): Promise<void> {
