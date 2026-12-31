@@ -829,6 +829,47 @@ await testEsmCjsAndDTC(async (importType) => {
       await unsubscribe()
     })
 
+    it('live changes with an apostrophe in a column name', async () => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS "apostropheTable" (
+          id INT PRIMARY KEY,
+          "it's" INT
+        );
+        INSERT INTO "apostropheTable" (id, "it's") VALUES (1, 10);
+      `)
+
+      let updatedChanges
+      const eventTarget = new EventTarget()
+
+      const { unsubscribe } = await db.live.changes(
+        'SELECT * FROM "apostropheTable"',
+        [],
+        'id',
+        (changes) => {
+          updatedChanges = changes
+          eventTarget.dispatchEvent(new Event('change'))
+        },
+      )
+
+      const changed = new Promise((resolve) =>
+        eventTarget.addEventListener('change', resolve, { once: true }),
+      )
+      await db.exec(`UPDATE "apostropheTable" SET "it's" = 11 WHERE id = 1;`)
+      await changed
+
+      expect(updatedChanges).toEqual([
+        {
+          __op__: 'UPDATE',
+          id: 1,
+          "it's": 11,
+          __after__: null,
+          __changed_columns__: ["it's"],
+        },
+      ])
+
+      await unsubscribe()
+    })
+
     it('basic live changes', async () => {
       await db.exec(`
         CREATE TABLE IF NOT EXISTS testTable (
