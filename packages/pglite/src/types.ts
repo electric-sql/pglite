@@ -10,6 +10,20 @@ import type { ParserOptions } from './interface.js'
 const JSON_parse = globalThis.JSON.parse
 const JSON_stringify = globalThis.JSON.stringify
 
+const TRUE_LITERALS = ['true', 'tru', 'tr', 't', 'yes', 'ye', 'y', 'on', '1']
+const FALSE_LITERALS = [
+  'false',
+  'fals',
+  'fal',
+  'fa',
+  'f',
+  'no',
+  'n',
+  'off',
+  'of',
+  '0',
+]
+
 export const BOOL = 16,
   BYTEA = 17,
   CHAR = 18,
@@ -132,8 +146,9 @@ export const types = {
         if (x === 0) return 'f'
       } else if (typeof x === 'string') {
         const s = x.trim().toLowerCase()
-        if (['true', 't', 'yes', 'y', 'on', '1'].includes(s)) return 't'
-        if (['false', 'f', 'no', 'n', 'off', '0'].includes(s)) return 'f'
+        // PostgreSQL also accepts unique prefixes; 'o' is ambiguous (on/off).
+        if (TRUE_LITERALS.includes(s)) return 't'
+        if (FALSE_LITERALS.includes(s)) return 'f'
       }
       throw new Error('Invalid input for boolean type')
     },
