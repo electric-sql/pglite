@@ -25,7 +25,11 @@ export async function startArtifactDownload(url: URL) {
   if (IN_NODE || artifactDownloadPromises.has(url.toString())) {
     return
   }
-  artifactDownloadPromises.set(url.toString(), fetch(url))
+  const download = fetch(url)
+  // A prefetch can fail before the factory asks for it. Observe that failure
+  // immediately, but cache the original promise so the loader still rejects.
+  download.catch(() => {})
+  artifactDownloadPromises.set(url.toString(), download)
 }
 
 // This is a global cache of the Wasm modules to avoid having to re-download or

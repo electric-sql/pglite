@@ -40,6 +40,7 @@ import {
 } from './initdb'
 
 import { pglUtils } from '@electric-sql/pglite-utils'
+import { wasmLoader } from './wasmLoader'
 
 class CurrentQuery {
   results: BackendMessage[] = []
@@ -346,6 +347,10 @@ export class PGlite
       maximum: 32768,
     })
 
+    const wasm = wasmLoader(
+      options.pgliteWasmModule,
+      () => new URL('../release/pglite.wasm', import.meta.url),
+    )
     let emscriptenOpts: Partial<PostgresMod> = {
       thisProgram: POSTGRES_EXE_PATH,
       PGLITE_ENV: {},
@@ -371,19 +376,7 @@ export class PGlite
         }
         this.#printErr(text)
       },
-      instantiateWasm: (imports, successCallback) => {
-        pglUtils
-          .instantiateWasm(
-            imports,
-            options.pgliteWasmModule ??
-              (() => new URL('../release/pglite.wasm', import.meta.url)),
-          )
-          .then(({ instance, module }) => {
-            // @ts-ignore wrong type in Emscripten typings
-            successCallback(instance, module)
-          })
-        return {}
-      },
+      instantiateWasm: wasm.instantiateWasm,
       getPreloadedPackage: (remotePackageName, remotePackageSize) => {
         if (remotePackageName === 'pglite.data') {
           if (fsBundleBuffer.byteLength !== remotePackageSize) {
@@ -564,7 +557,10 @@ export class PGlite
     await fsBundleBufferPromise
 
     // Load the database engine
-    this.mod = await PostgresModFactory(emscriptenOpts)
+    this.mod = await Promise.race([
+      PostgresModFactory(emscriptenOpts),
+      wasm.failure,
+    ])
 
     // set file and folder flags
     this.mod.FS.chmod('/home/postgres/.pgpass', 0o0600) // https://www.postgresql.org/docs/current/libpq-pgpass.html
