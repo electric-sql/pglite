@@ -13,6 +13,52 @@ describe('stop() followed by db.close()', () => {
     unhandled.length = 0
   })
 
+  it.each(['before', 'during'])(
+    'waits for rollback when the transaction owner disconnects %s shutdown',
+    async (timing) => {
+      const db = await PGlite.create()
+      const server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 0 })
+      await server.start()
+      const client = new Client({
+        host: '127.0.0.1',
+        port: Number(server.getServerConn().split(':').at(-1)),
+        user: 'postgres',
+        database: 'postgres',
+      })
+      const closed = new Promise<void>((resolve) => {
+        server['server']!.once('connection', (socket: Socket) => {
+          socket.once('close', resolve)
+        })
+      })
+      try {
+        await client.connect()
+        await client.query('BEGIN')
+        expect(db.isInTransaction()).toBe(true)
+
+        // Hold the backend until the socket has closed and stop() has started.
+        // The TCP server can finish closing before the rollback gets its turn.
+        let stopped!: Promise<boolean>
+        await db.runExclusive(async () => {
+          const { connection } = client as Client & {
+            connection: { stream: Socket }
+          }
+          client.on('error', () => {})
+          connection.stream.destroy()
+          await closed
+          if (timing === 'before')
+            await new Promise((resolve) => setImmediate(resolve))
+          stopped = server.stop().then(() => db.isInTransaction())
+          await new Promise((resolve) => setImmediate(resolve))
+        })
+        expect(await stopped).toBe(false)
+      } finally {
+        await client.end()
+        await server.stop()
+        await db.close()
+      }
+    },
+  )
+
   it('does not touch the closed database when a client disconnected in the same turn', async () => {
     process.on('unhandledRejection', onUnhandled)
     const db = await PGlite.create()
