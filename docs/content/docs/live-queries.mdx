@@ -90,10 +90,10 @@ Internally it watches the tables that the query depends on, and reruns the query
 
 Similar to above, but maintains a temporary table of the previous state inside of Postgres. When the tables it depends on change, the query is re-run and diffed with the last state. Only the changes from the last version of the query are copied from WASM into JS.
 
-It requires an additional `key` argument - the name of a column (often a primary key) on which to key the diff.
+The additional `key` argument names a column that uniquely identifies each row in the query result. Include it in the `SELECT` list, even when it is the table's primary key. If you alias the column with `id AS item_id`, use `"item_id"` as the key.
 
 ```ts
-const ret = pg.live.incrementalQuery(
+const ret = await pg.live.incrementalQuery(
   "SELECT * FROM test ORDER BY rand;",
   [],
   "id",
