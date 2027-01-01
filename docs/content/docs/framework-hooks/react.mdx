@@ -143,22 +143,24 @@ function useLiveIncrementalQuery<T = { [key: string]: unknown }>(
   query: string,
   params: unknown[] | undefined | null,
   key: string
-): Results<T>;
+): LiveQueryResults<T> | undefined;
 ```
 
 And its arguments are:
 
 1. the SQL query
 2. optional parameters for the query
-3. the name of the column to key the diff algorithm on
+3. the name of a column in the query result that uniquely identifies each row
 
-```ts
+Include the key in your `SELECT` list. For example, passing `'id'` with `SELECT number FROM my_table` raises `column "id" does not exist` even if the table has an `id` column. If you select `id AS item_id`, pass `'item_id'`. For a single aggregate such as `SELECT count(*) FROM my_table`, use [`useLiveQuery`](#uselivequery).
+
+```tsx
 import { useLiveIncrementalQuery } from '@electric-sql/pglite-react'
 
 const MyComponent = () => {
   const maxNumber = 100
-  const items = useLiveIncrementalQuery(`
-    SELECT *
+  const items = useLiveIncrementalQuery<{ id: number; number: number }>(`
+    SELECT id, number
     FROM my_table
     WHERE number <= $1
     ORDER BY number;
@@ -167,8 +169,8 @@ const MyComponent = () => {
   return (
     <>
       {
-        items.map((item) =>
-          <MyItem item={item} />
+        items?.rows.map((item) =>
+          <MyItem key={item.id} item={item} />
         )
       }
     </>
