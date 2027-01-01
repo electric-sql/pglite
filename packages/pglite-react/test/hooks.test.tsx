@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { waitFor } from '@testing-library/dom'
 import React from 'react'
@@ -261,6 +261,157 @@ function testLiveQuery(queryHook: 'useLiveQuery' | 'useLiveIncrementalQuery') {
             id: 2,
             name: 'test2',
           },
+        ]),
+      )
+    })
+
+    it.each([
+      ['array', `SELECT * FROM test WHERE id = ANY($1);`, () => [[1, 2]]],
+      [
+        'object',
+        `SELECT * FROM test WHERE to_jsonb(name) <> $1;`,
+        () => [{ name: 'test1' }],
+      ],
+    ])(
+      'does not query again on re-render with an inline %s parameter',
+      async (_, query, getParams) => {
+        await db.exec(`INSERT INTO test (name) VALUES ('test1'),('test2');`)
+        const liveQuery = vi.spyOn(
+          db.live,
+          queryHook === 'useLiveQuery' ? 'query' : 'incrementalQuery',
+        )
+
+        const { result, rerender } = renderHook(
+          () => hookFn(query, getParams(), incKey),
+          { wrapper },
+        )
+        await waitFor(() => expect(result.current?.rows).toHaveLength(2))
+        rerender()
+
+        expect(liveQuery).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('updates when a value inside an array parameter changes', async () => {
+      await db.exec(`INSERT INTO test (name) VALUES ('test1'),('test2');`)
+
+      const { result, rerender } = renderHook(
+        ({ ids }) =>
+          hookFn(`SELECT * FROM test WHERE id = ANY($1);`, [ids], incKey),
+        { wrapper, initialProps: { ids: [1, 3] } },
+      )
+      await waitFor(() =>
+        expect(result.current?.rows).toEqual([{ id: 1, name: 'test1' }]),
+      )
+
+      rerender({ ids: [2, 3] })
+
+      await waitFor(() =>
+        expect(result.current?.rows).toEqual([{ id: 2, name: 'test2' }]),
+      )
+    })
+
+    it('updates when an array parameter was changed in place and then copied', async () => {
+      await db.exec(`INSERT INTO test (name) VALUES ('test1'),('test2');`)
+      const ids = [1]
+
+      const { result, rerender } = renderHook(
+        (props) =>
+          hookFn(`SELECT * FROM test WHERE id = ANY($1);`, [props.ids], incKey),
+        { wrapper, initialProps: { ids } },
+      )
+      await waitFor(() => expect(result.current?.rows).toHaveLength(1))
+
+      ids.push(2)
+      rerender({ ids: [...ids] })
+
+      await waitFor(() => expect(result.current?.rows).toHaveLength(2))
+    })
+
+    it('updates when earlier params were changed in place and passed again', async () => {
+      await db.exec(`INSERT INTO test (name) VALUES ('test1'),('test2');`)
+      const first = [[1]]
+
+      const { result, rerender } = renderHook(
+        ({ params }) =>
+          hookFn(`SELECT * FROM test WHERE id = ANY($1);`, params, incKey),
+        { wrapper, initialProps: { params: first } },
+      )
+      await waitFor(() => expect(result.current?.rows).toHaveLength(1))
+
+      rerender({ params: [[1]] })
+      first[0].push(2)
+      rerender({ params: first })
+
+      await waitFor(() => expect(result.current?.rows).toHaveLength(2))
+    })
+
+    it.each<[string, (filter: { tags: string[] | null }) => void, string]>([
+      ['changed', ({ tags }) => tags?.push('y'), '{"tags":["x","y"]}'],
+      ['removed', (filter) => (filter.tags = null), '{"tags":null}'],
+    ])(
+      'updates when a nested value was %s in place and its parent copied',
+      async (_, change, expected) => {
+        const filter = { tags: ['x'] }
+
+        const { result, rerender } = renderHook(
+          (props) =>
+            hookFn(
+              `SELECT 1 AS id, $1::json::text AS value;`,
+              [props.filter],
+              incKey,
+            ),
+          { wrapper, initialProps: { filter } },
+        )
+        await waitFor(() =>
+          expect(result.current?.rows).toEqual([
+            { id: 1, value: '{"tags":["x"]}' },
+          ]),
+        )
+
+        change(filter)
+        rerender({ filter: { ...filter } })
+
+        await waitFor(() =>
+          expect(result.current?.rows).toEqual([{ id: 1, value: expected }]),
+        )
+      },
+    )
+
+    it('updates when an empty slot of an array parameter gets a value', async () => {
+      await db.exec(`INSERT INTO test (name) VALUES ('test1'),('test2');`)
+
+      const { result, rerender } = renderHook(
+        ({ ids }) =>
+          hookFn(`SELECT * FROM test WHERE id = ANY($1);`, [ids], incKey),
+        { wrapper, initialProps: { ids: new Array<number>(1) } },
+      )
+      await waitFor(() => expect(result.current?.rows).toEqual([]))
+
+      rerender({ ids: [2] })
+
+      await waitFor(() =>
+        expect(result.current?.rows).toEqual([{ id: 2, name: 'test2' }]),
+      )
+    })
+
+    it('updates when the key order of an object parameter changes', async () => {
+      const { result, rerender } = renderHook(
+        ({ value }) =>
+          hookFn(`SELECT 1 AS id, $1::json::text AS value;`, [value], incKey),
+        { wrapper, initialProps: { value: { a: 1, b: 2 } } },
+      )
+      await waitFor(() =>
+        expect(result.current?.rows).toEqual([
+          { id: 1, value: '{"a":1,"b":2}' },
+        ]),
+      )
+
+      rerender({ value: { b: 2, a: 1 } })
+
+      await waitFor(() =>
+        expect(result.current?.rows).toEqual([
+          { id: 1, value: '{"b":2,"a":1}' },
         ]),
       )
     })

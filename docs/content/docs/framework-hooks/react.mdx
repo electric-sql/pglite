@@ -114,6 +114,29 @@ const MyComponent = () => {
 }
 ```
 
+You can write an array or a plain object of simple values, such as strings and numbers, inline. The hook compares it with the previous one by value:
+
+```ts
+const items = useLiveQuery(`SELECT * FROM my_table WHERE id = ANY($1);`, [
+  [1, 2],
+])
+```
+
+Everything else is compared by reference. Keep nested parameters and `Date` objects stable between changes, for example with `useMemo`, otherwise every render starts a new live query and the component keeps re-rendering:
+
+```ts
+const matrix = useMemo(
+  () => [
+    [a, b],
+    [c, d],
+  ],
+  [a, b, c, d],
+)
+const items = useLiveQuery(`SELECT * FROM my_table WHERE matrix = $1;`, [
+  matrix,
+])
+```
+
 ### useLiveQuery.sql
 
 Similarly to how you can use [`    sql`` `](../api.md#sql) to to construct SQL queries through string templating, you can do that with `    useLiveQuery.sql`` ` for the hook equivalent. See the [templating](/docs/api#tagged-template-queries) section of the API for more details.
