@@ -1,4 +1,4 @@
-import type { Row } from '@electric-sql/client'
+import type { Offset, Row } from '@electric-sql/client'
 import {
   ChangeMessage,
   isChangeMessage,
@@ -12,6 +12,7 @@ import {
   getSubscriptionState,
   updateSubscriptionState,
   deleteSubscriptionState,
+  ShapeSubscriptionState,
   SubscriptionState,
 } from './subscriptionState'
 import type {
@@ -31,6 +32,9 @@ import {
 } from './apply'
 
 export * from './types'
+
+const isMoveIn = ({ headers }: ChangeMessage<any>): boolean =>
+  (headers as Record<string, unknown>).is_move_in === true
 
 async function createPlugin(
   pg: PGliteInterface,
@@ -120,6 +124,44 @@ async function createPlugin(
       Object.keys(shapes).map((key) => [key, new Map()]),
     )
 
+    // We track the handle and offset that each shape can resume from after a
+    // restart. The `lastOffset` of a stream can be ahead of the changes that we
+    // commit, and a resumed stream only sends the changes after its offset.
+    const resumePoints = new Map<string, ShapeSubscriptionState>(
+      Object.entries(shapes).map(([key, { shape }]) => {
+        const { handle, offset } = subState?.shape_metadata[key] ?? shape
+        return [key, { handle: handle!, offset: offset ?? '-1' }]
+      }),
+    )
+    const updateResumePoint = (
+      shapeName: string,
+      update: Partial<ShapeSubscriptionState>,
+    ) =>
+      resumePoints.set(shapeName, {
+        ...resumePoints.get(shapeName)!,
+        ...update,
+      })
+
+    const getResumeLsn = (shapeName: string): Lsn => {
+      const { offset } = resumePoints.get(shapeName)!
+      return BigInt(offset.match(/^\d+/)?.[0] ?? 0)
+    }
+
+    // Initial rows, move-ins and compacted changes have no lsn, so for those we
+    // keep the offset of the stream. The key is the lsn that they are buffered at.
+    const offsetsWithoutLsn = new Map<string, Map<Lsn, Offset>>(
+      Object.keys(shapes).map((key) => [key, new Map()]),
+    )
+
+    // We track the newest lsn that we have buffered changes at for each shape
+    const newestLsns = new Map<string, Lsn>()
+    const getNewestLsn = (shapeName: string) => {
+      const newestLsn = newestLsns.get(shapeName)
+      return newestLsn !== undefined && changes.get(shapeName)!.has(newestLsn)
+        ? newestLsn
+        : BigInt(0)
+    }
+
     // We track the highest completely buffered lsn for each shape
     const completeLsns = new Map<string, Lsn>(
       Object.keys(shapes).map((key) => [key, BigInt(-1)]),
@@ -186,15 +228,32 @@ async function createPlugin(
       )
       for (const [shapeName, shapeChanges] of changes.entries()) {
         const messagesForShape = messagesToCommit.get(shapeName)!
+        const shapeOffsetsWithoutLsn = offsetsWithoutLsn.get(shapeName)!
         for (const lsn of shapeChanges.keys()) {
           if (lsn <= targetLsn) {
             for (const message of shapeChanges.get(lsn)!) {
               messagesForShape.push(message)
             }
+            // The offset of a change is made of its lsn and its position
+            const lastWithLsn = shapeChanges
+              .get(lsn)!
+              .filter(({ headers }) => headers.lsn)
+              .at(-1)
+            const offset =
+              shapeOffsetsWithoutLsn.get(lsn) ??
+              (lastWithLsn &&
+                (`${lsn}_${lastWithLsn.headers.op_position as number}` as Offset))
+            if (offset) {
+              updateResumePoint(shapeName, { offset })
+            }
+            shapeOffsetsWithoutLsn.delete(lsn)
             shapeChanges.delete(lsn)
           }
         }
       }
+
+      // Another commit can move the resume points before this transaction starts
+      const shapeMetadata = Object.fromEntries(resumePoints)
 
       await pg.transaction(async (tx) => {
         if (debug) {
@@ -232,7 +291,11 @@ async function createPlugin(
             const remainingMessages: ChangeMessage<any>[] = []
             let foundNonInsert = false
             for (const message of messages) {
-              if (!foundNonInsert && message.headers.operation === 'insert') {
+              if (
+                !foundNonInsert &&
+                message.headers.operation === 'insert' &&
+                !isMoveIn(message)
+              ) {
                 initialInserts.push(message as InsertChangeMessage)
               } else {
                 foundNonInsert = true
@@ -265,17 +328,27 @@ async function createPlugin(
           }
 
           const bulkInserts: InsertChangeMessage[] = []
+          const bulkKeys = new Set<string>()
           let change: ChangeMessage<any> | null = null
           const messagesLength = messages.length
           for (let i = 0; i < messagesLength; i++) {
             const changeMessage = messages[i]
             if (changeMessage.headers.operation === 'insert') {
               bulkInserts.push(changeMessage as InsertChangeMessage)
+              bulkKeys.add(changeMessage.key)
             } else {
               change = changeMessage
             }
 
-            if (change || i === messagesLength - 1) {
+            // Move-ins are upserts, so they can't be in one insert with other rows
+            // or with an older version of the same row
+            const next = messages[i + 1]
+            const needsNewInsert =
+              next &&
+              (isMoveIn(next) !== isMoveIn(changeMessage) ||
+                (isMoveIn(next) && bulkKeys.has(next.key)))
+
+            if (change || needsNewInsert || i === messagesLength - 1) {
               if (bulkInserts.length > 0) {
                 await applyInsertsToTable({
                   pg: tx,
@@ -287,6 +360,7 @@ async function createPlugin(
                   debug,
                 })
                 bulkInserts.length = 0
+                bulkKeys.clear()
               }
               if (change) {
                 await applyMessageToTable({
@@ -309,15 +383,7 @@ async function createPlugin(
             pg: tx,
             metadataSchema,
             subscriptionKey: key,
-            shapeMetadata: Object.fromEntries(
-              Object.keys(shapes).map((shapeName) => [
-                shapeName,
-                {
-                  handle: multiShapeStream.shapes[shapeName].shapeHandle!,
-                  offset: multiShapeStream.shapes[shapeName].lastOffset,
-                },
-              ]),
-            ),
+            shapeMetadata,
             lastLsn: targetLsn,
             debug,
           })
@@ -344,6 +410,21 @@ async function createPlugin(
       if (debug) {
         console.log('received messages', messages.length)
       }
+
+      // A change without an lsn has to be committed together with the next change
+      // in the response, as we don't know an offset in between to resume from
+      const nextLsns = new Map<string, Lsn>()
+      const lsnsOfNextChange = new Map<ChangeMessage<Row<unknown>>, Lsn>()
+      for (const message of [...messages].reverse()) {
+        if (!isChangeMessage(message)) continue
+        const nextLsn = nextLsns.get(message.shape)
+        if (typeof message.headers.lsn === 'string') {
+          nextLsns.set(message.shape, BigInt(message.headers.lsn))
+        } else if (nextLsn !== undefined) {
+          lsnsOfNextChange.set(message, nextLsn)
+        }
+      }
+
       messages.forEach((message) => {
         const lastCommittedLsnForShape =
           completeLsns.get(message.shape) ?? BigInt(-1) // we default to -1 if there are no previous changes
@@ -357,20 +438,23 @@ async function createPlugin(
           // Move-in messages from subquery-based shapes don't have an LSN
           // because they come from direct DB queries, not from replication.
           // We should never skip these based on LSN filtering.
-          const isMoveIn =
-            (message.headers as Record<string, unknown>).is_move_in === true
-
-          if (!isMoveIn && lsn <= lastCommittedLsnForShape) {
+          if (!isMoveIn(message) && lsn <= lastCommittedLsnForShape) {
             // We are replaying changes / have already seen this lsn
             // skip and move on to the next message
             return
           }
           const isLastOfLsn =
             (message.headers.last as boolean | undefined) ?? false
-          if (!shapeChanges.has(lsn)) {
-            shapeChanges.set(lsn, [])
+          // Without a next change, it goes after the newest change that we have
+          const bufferLsn =
+            lsn > BigInt(0)
+              ? lsn
+              : (lsnsOfNextChange.get(message) ?? getNewestLsn(message.shape))
+          if (!shapeChanges.has(bufferLsn)) {
+            shapeChanges.set(bufferLsn, [])
           }
-          shapeChanges.get(lsn)!.push(message)
+          shapeChanges.get(bufferLsn)!.push(message)
+          newestLsns.set(message.shape, bufferLsn)
           if (isLastOfLsn) {
             completeLsns.set(message.shape, lsn)
           }
@@ -405,11 +489,47 @@ async function createPlugin(
               completeLsns.set(message.shape, BigInt(-1))
               // Track that we need to truncate the table for this shape
               truncateNeeded.add(message.shape)
+              updateResumePoint(message.shape, { offset: '-1' })
+              offsetsWithoutLsn.get(message.shape)!.clear()
               break
             }
           }
         }
       })
+      for (const shapeName of new Set(messages.map(({ shape }) => shape))) {
+        const { shapeHandle, lastOffset } = multiShapeStream.shapes[shapeName]
+        updateResumePoint(shapeName, { handle: shapeHandle })
+
+        const shapeChanges = changes.get(shapeName)!
+        const newestLsn = getNewestLsn(shapeName)
+        const newestChange = shapeChanges.get(newestLsn)?.at(-1)
+        const upToDateLsn = messages
+          .filter(isControlMessage)
+          .filter(({ shape }) => shape === shapeName)
+          .at(-1)?.headers.global_last_seen_lsn as string | undefined
+        // In SSE mode the stream makes up this offset from the latest up-to-date
+        // message, which can be from messages that we don't have yet
+        const isSseOffset = upToDateLsn && /_0$/.test(lastOffset)
+        if (
+          newestChange &&
+          !newestChange.headers.lsn &&
+          messages.some((message) => message === newestChange)
+        ) {
+          if (!isSseOffset) {
+            offsetsWithoutLsn.get(shapeName)!.set(newestLsn, lastOffset)
+          } else if (
+            BigInt(upToDateLsn) > newestLsn &&
+            BigInt(upToDateLsn) > getResumeLsn(shapeName)
+          ) {
+            offsetsWithoutLsn
+              .get(shapeName)!
+              .set(newestLsn, `${upToDateLsn}_0` as Offset)
+          }
+        } else if ((resumePoints.get(shapeName)!.offset as string) === 'now') {
+          updateResumePoint(shapeName, { offset: lastOffset })
+        }
+      }
+
       const lowestCommittedLsn = Array.from(completeLsns.values()).reduce(
         (m, e) => (e < m ? e : m), // Min of all complete lsn
       )
