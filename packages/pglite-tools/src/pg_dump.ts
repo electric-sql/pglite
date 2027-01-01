@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite'
 import PgDumpModFactory, { PgDumpMod } from './pgDumpModFactory'
+import { createPgWireFramer } from './wire_framer'
 
 const dumpFilePath = '/tmp/out.sql'
 
@@ -41,6 +42,9 @@ async function execPgDump({
   let exitCode = 0
   let stderrOutput: string = ''
   let stdoutOutput: string = ''
+  let protocolError: unknown = null
+  const pendingProtocols: Promise<void>[] = []
+  const framer = createPgWireFramer()
 
   const emscriptenOpts: Partial<PgDumpMod> = {
     noExitRuntime: false,
@@ -71,10 +75,19 @@ async function execPgDump({
               console.error('error', e)
               throw e
             }
-            pg.execProtocolRawStream(bytes, {
-              onRawData: (bytes) => {
-                bufferedBytes = concat(bufferedBytes, bytes)
-              },
+            framer.push(bytes, (message) => {
+              pendingProtocols.push(
+                pg
+                  .execProtocolRawStream(message, {
+                    syncToFs: false,
+                    onRawData: (responseBytes) => {
+                      bufferedBytes = concat(bufferedBytes, responseBytes)
+                    },
+                  })
+                  .catch((err) => {
+                    protocolError ??= err
+                  }),
+              )
             })
 
             return length
@@ -124,6 +137,15 @@ async function execPgDump({
 
   const mod = await PgDumpModFactory(emscriptenOpts)
   mod.callMain(args)
+  await Promise.all(pendingProtocols)
+  if (protocolError !== null) {
+    throw protocolError
+  }
+  if (!exitCode && framer.hasPending()) {
+    throw new Error(
+      'pg_dump exited with incomplete trailing wire-protocol bytes',
+    )
+  }
   let fileContents = ''
   if (!exitCode) {
     fileContents = mod.FS.readFile(dumpFilePath, { encoding: 'utf8' })
