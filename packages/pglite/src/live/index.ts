@@ -32,6 +32,15 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
   // Keep track of which triggers have been added to avoid adding them multiple times
   const tableNotifyTriggersAdded = new Set<string>()
 
+  // A failed transaction rolls back its triggers. Cache them only after commit.
+  function rememberTriggers(
+    tables: Awaited<ReturnType<typeof getTablesForView>>,
+  ) {
+    for (const table of tables) {
+      tableNotifyTriggersAdded.add(`${table.schema_oid}_${table.table_oid}`)
+    }
+  }
+
   const namespaceObj: LiveNamespace = {
     async query<T>(
       query: string | LiveQueryOptions<T>,
@@ -78,7 +87,7 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
 
       let unsubList: Array<(tx?: Transaction) => Promise<void>>
       const init = async () => {
-        await pg.transaction(async (tx) => {
+        const watchedTables = await pg.transaction(async (tx) => {
           // Create a temporary view with the query
           const formattedQuery =
             params && params.length > 0
@@ -133,7 +142,9 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
               ),
             ),
           )
+          return tables
         })
+        rememberTriggers(watchedTables)
       }
       await init()
 
@@ -312,7 +323,7 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
       let unsubList: Array<(tx?: Transaction) => Promise<void>>
 
       const init = async () => {
-        await pg.transaction(async (tx) => {
+        const watchedTables = await pg.transaction(async (tx) => {
           // Create a temporary view with the query
           const formattedQuery = await formatQuery(pg, query, params, tx)
           await tx.query(
@@ -430,7 +441,9 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
               ),
             ),
           )
+          return tables
         })
+        rememberTriggers(watchedTables)
       }
 
       await init()
@@ -830,9 +843,6 @@ async function addNotifyTriggersToTables(
   if (triggers.trim() !== '') {
     await tx.exec(triggers)
   }
-  tables.map((table) =>
-    tableNotifyTriggersAdded.add(`${table.schema_oid}_${table.table_oid}`),
-  )
 }
 
 const runResultCallbacks = <T>(

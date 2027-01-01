@@ -37,6 +37,46 @@ await testEsmCjsAndDTC(async (importType) => {
       }
     })
 
+    it('notifies a corrected query after incremental setup rolls back', async () => {
+      await db.exec('CREATE TABLE items (id int PRIMARY KEY, value int)')
+      await expect(
+        db.live.incrementalQuery('SELECT value FROM items', [], 'id'),
+      ).rejects.toThrow('column "id" does not exist')
+
+      const query = await db.live.incrementalQuery(
+        'SELECT id, value FROM items',
+        [],
+        'id',
+      )
+      try {
+        const update = new Promise((resolve) => {
+          query.subscribe(({ rows }) => resolve(rows))
+        })
+        await db.exec('INSERT INTO items VALUES (1, 42)')
+        expect(await update).toEqual([{ id: 1, value: 42 }])
+      } finally {
+        await query.unsubscribe()
+      }
+    })
+
+    it('notifies a corrected query after the initial read rolls back', async () => {
+      await db.exec('CREATE TABLE items (n int); INSERT INTO items VALUES (0)')
+      await expect(db.live.query('SELECT 1 / n FROM items')).rejects.toThrow(
+        'division by zero',
+      )
+
+      const query = await db.live.query('SELECT n FROM items')
+      try {
+        const update = new Promise((resolve) => {
+          query.subscribe(({ rows }) => resolve(rows))
+        })
+        await db.exec('UPDATE items SET n = 2')
+        expect(await update).toEqual([{ n: 2 }])
+      } finally {
+        await query.unsubscribe()
+      }
+    })
+
     it('basic live query', async () => {
       await db.exec(`
         CREATE TABLE IF NOT EXISTS testTable (
