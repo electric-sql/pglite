@@ -34,12 +34,15 @@ import {
   messages,
   protocol,
   type DebugLevel,
+  type Extensions,
   type ExecProtocolOptions,
   type ExecProtocolResult,
   type Transaction,
 } from '@electric-sql/pglite'
 import { SharedMemFS } from './shared-memfs/index.js'
 import { pglUtils } from '@electric-sql/pglite-utils'
+import { resolveExtensions } from './extensions.js'
+import { loadInstallation } from './installation.js'
 import {
   ClientPipe,
   Kernel,
@@ -77,6 +80,7 @@ type DatabaseError = messages.DatabaseError
 type NoticeMessage = messages.NoticeMessage
 
 export type { MemoryOptions } from './kernel.js'
+export { setSharedMemoryImport } from './extensions.js'
 export {
   SharedMemFS,
   SharedVolume,
@@ -108,6 +112,19 @@ export interface WorkerPostmasterOptions extends MemoryOptions {
   /** Called with every line the server logs */
   onLog?: (line: string) => void
   /**
+   * Extensions to add to the installation, as for a PGlite: an extension
+   * object of an extension package, or the URL of its archive. Only
+   * extensions that are an archive of files are supported, not those that
+   * add to the interface of a PGlite (such as `live`). `CREATE EXTENSION`
+   * is still up to the sessions.
+   *
+   * A library in the archive may import a plain memory, as the ones for
+   * single-user PGlite do: it is made to import the shared memory of the
+   * server. Its code has to be compiled for shared memory, and the server
+   * has to export what it calls.
+   */
+  extensions?: Extensions
+  /**
    * Browsers: a process that connects to another host (a subscription,
    * dblink, postgres_fdw...) does so through a WebSocket, as a page cannot
    * open TCP connections. This is the address of a WebSocket that forwards
@@ -119,12 +136,6 @@ export interface WorkerPostmasterOptions extends MemoryOptions {
    * in connection strings): that is up to the WebSocket, with `wss://`.
    */
   webSocketUrl?: WebSocketUrl
-  /**
-   * Node.js: directory where the files of the installation are unpacked. Default: a
-   * directory under the temporary directory of the system, shared by all
-   * servers of this version of PGlite.
-   */
-  runtimeDir?: string
   /**
    * Node.js: more directories of the host that the server sees, as
    * `{ '/path/in/the/server': '/path/on/the/host' }`.
@@ -277,9 +288,21 @@ export class WorkerPostmaster implements AsyncDisposable {
       ? new VolumeFiles(options.fs.volume)
       : platform.directory(dataDir)
 
+    const extensions = await resolveExtensions(options.extensions)
+    if (extensions.preload.length) {
+      // (before the parameters of the caller, which win)
+      options = {
+        ...options,
+        startParams: [
+          '-c',
+          `shared_preload_libraries=${extensions.preload.join(',')}`,
+          ...(options.startParams ?? []),
+        ],
+      }
+    }
     const [wasmModule, installation] = await Promise.all([
       platform.loadModule(),
-      platform.installation(options.runtimeDir),
+      loadInstallation(platform, extensions.bundles),
     ])
     if (!database.exists('PG_VERSION')) {
       // initdb, done by a single-process PGlite that is closed right away

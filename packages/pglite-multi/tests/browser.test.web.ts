@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { chromium, firefox, webkit, type Browser, type Page } from 'playwright'
+import { demoExtensionBundle } from './support/demo-extension.js'
 
 /**
  * Multi-process PGlite in browsers: `pnpm test:web`. Which browsers
@@ -45,6 +46,12 @@ function serve(): Promise<http.Server> {
     if (pathname === '/plain' || pathname === '/') {
       headers['Content-Type'] = 'text/html'
       response.writeHead(200, headers).end(PAGE)
+      return
+    }
+    if (pathname === '/flipdemo.tar.gz') {
+      // an extension, see support/demo-extension.ts
+      headers['Content-Type'] = 'application/gzip'
+      response.writeHead(200, headers).end(demoExtensionBundle())
       return
     }
     if (pathname === '/in-worker.js') {
@@ -361,6 +368,25 @@ describe.each(names)('multi-process in %s', (name) => {
         }),
     )
     expect(result).toEqual([{ n: 42 }])
+  })
+
+  it('installs an extension published with a plain memory import', async () => {
+    const result = await page.evaluate(async () => {
+      const { WorkerPostmaster } = globalThis as any
+      const postmaster = await WorkerPostmaster.create('memory://', {
+        extensions: { flipdemo: new URL('/flipdemo.tar.gz', location.href) },
+      })
+      const a = await postmaster.createSession()
+      const b = await postmaster.createSession()
+      await a.exec('CREATE EXTENSION flipdemo')
+      const [one, two] = await Promise.all([
+        a.query("SELECT flipdemo_distance('kitten', 'sitting') d"),
+        b.query("SELECT flipdemo_distance('flaw', 'lawn') d"),
+      ])
+      await postmaster.close()
+      return [one.rows[0].d, two.rows[0].d]
+    })
+    expect(result).toEqual([3, 2])
   })
 
   it('says what it does not support', async () => {

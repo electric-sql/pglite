@@ -13,7 +13,6 @@ import {
   type RemotePipe,
 } from './kernel.js'
 import type { Files, Platform } from './platform.js'
-import { prepareRuntimeDir } from './runtimeDir.js'
 
 // call stack of the thread of a process, see startWorker
 const WORKER_STACK_MB = 64
@@ -44,13 +43,24 @@ const platform: Platform = {
     )
   },
 
-  async installation(dir) {
-    return new DirectoryFiles(
-      await prepareRuntimeDir(
-        new URL('../release/pglite-multi-fs.tar.gz', import.meta.url),
-        dir,
-      ),
+  loadInstallationArchive() {
+    return fs.promises.readFile(
+      new URL('../release/pglite-multi-fs.tar.gz', import.meta.url),
     )
+  },
+
+  async loadFile(url, what) {
+    if (url.protocol === 'file:') {
+      if (!fs.existsSync(url)) throw new Error(`Could not find ${what}: ${url}`)
+      return fs.promises.readFile(url)
+    }
+    const response = await fetch(url)
+    if (!response.ok) {
+      throw new Error(
+        `Could not load ${what} from ${url}: status ${response.status}`,
+      )
+    }
+    return new Uint8Array(await response.arrayBuffer())
   },
 
   directory: (dir) => new DirectoryFiles(dir),

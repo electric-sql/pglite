@@ -21,7 +21,6 @@ const args = parseArgs({
     },
     set: { type: 'string', short: 'c', multiple: true, default: [] },
     mount: { type: 'string', multiple: true, default: [] },
-    'runtime-dir': { type: 'string', default: undefined },
     run: { type: 'string', short: 'r', default: undefined },
     'include-database-url': { type: 'boolean', default: false },
     help: { type: 'boolean', short: '?', default: false },
@@ -44,8 +43,6 @@ Options:
   -c, --set=NAME=VALUE       Postgres configuration parameter; can be repeated
   --mount=HOSTDIR[:PATH]     Make a directory of the host visible to the server,
                              at PATH (default: the same path); can be repeated
-  --runtime-dir=PATH         Where the files of the installation are unpacked
-                             (default: a directory under the temporary directory)
   -r, --run=COMMAND          Command to run after the server starts
   --include-database-url     Include DATABASE_URL in the environment of the command
 `
@@ -68,7 +65,6 @@ async function main() {
     debug,
     startParams: (args.values.set as string[]).flatMap((s) => ['-c', s]),
     hostMounts,
-    runtimeDir: args.values['runtime-dir'] as string | undefined,
   })
 
   const server = new PGLiteSocketMultiServer({

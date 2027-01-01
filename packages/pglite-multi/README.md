@@ -49,9 +49,41 @@ Postgres protocol instead, which is what
 - `fs`: a `SharedMemFS` to use as the database, with `memory://`. It is exported
   here and can also be the `fs` of a single-user `PGlite`
 - `onLog`: called with every line the server logs; `debug` prints them
+- `extensions`: extensions to add to the installation, see below
 - `webSocketUrl`: in a browser, where connections to other hosts go (see below)
 - `memorySize`, `sharedMemorySize`, `backendMemory`, `auxProcessMemory`: how
   the memory is divided, which also decides how many processes fit
+
+## Extensions
+
+The contrib extensions are part of the installation. Others are given as for a
+`PGlite`, with the extension object of a package or the URL of its archive:
+
+```ts
+const postmaster = await WorkerPostmaster.create('./pgdata', {
+  extensions: { vector },
+})
+const session = await postmaster.createSession()
+await session.exec('CREATE EXTENSION vector')
+```
+
+The files of the archive are added to the installation that all processes use.
+Only extensions that are an archive of files are supported, not those that add
+to the interface of a `PGlite` (such as `live`).
+
+A library has to fit this server in three ways:
+
+- **Its memory import.** A WebAssembly module declares whether the memory it
+  imports is a shared one, and the engine refuses a mismatch. A library
+  published with a plain memory import, as single-user PGlite needs it, is made
+  to import shared memory when it is installed. `setSharedMemoryImport()` is
+  that conversion, in both directions, for the tools that build extensions.
+- **Its code** has to be compiled for shared memory, with `-pthread` and the
+  other flags of this server. The extension packages published for single-user
+  PGlite today are not: they load, but must not be used.
+- **What it calls** in the server has to be exported by `pglite-multi.wasm`.
+  Today that is what the contrib extensions need, so most third-party
+  extensions still fail when they are loaded.
 
 ## In a browser
 
@@ -90,7 +122,7 @@ server).
 - The number of processes is bounded by the memory, about 25 to 30 by default,
   of which Postgres needs about six for itself.
 - A backend has a fixed amount of memory (`backendMemory`, 128 MB by default).
-- The contrib extensions are included. Third-party extensions are not.
+- The contrib extensions are included. For others, see Extensions above.
 
 ## Development
 

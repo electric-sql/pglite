@@ -51,7 +51,7 @@ Single-user PGlite is a separate build and is not affected.
 └──────────────────────────────────────────────────────────────────────┘
         │ each worker reads and writes files directly (NODEFS)
         ▼
-   data directory on disk + unpacked installation files (share/, lib/)
+   data directory on disk
 ```
 
 Where the code is:
@@ -189,8 +189,9 @@ kept. The read and write barriers were not changed: see
 
 Each worker opens files on disk itself through NODEFS. Emscripten's `fsync()`
 does nothing for such files, so it is replaced by a real one and `fsync=on`
-means what it says. The installation files are unpacked once to a temporary
-directory that all processes mount.
+means what it says. This is for the database: the installation files (share/,
+lib/...) are unpacked into a volume in shared memory when the server starts,
+which all processes mount, as in a browser.
 
 ### In memory: files in a second shared buffer
 
@@ -505,8 +506,9 @@ mode, and Postgres' TAP tests were not run.
 - **Client addresses are hidden from Postgres.** Every connection looks local, so
   `pg_hba.conf` rules by host and `client_addr` do not work.
 - **The session API covers less than single-user PGlite:** no `/dev/blob`, no
-  PGlite extension plugins (`extensions` option), and results are collected in
-  memory before they are returned, even by the streaming methods.
+  PGlite extension plugins (the `extensions` option of the server only takes
+  extensions that are an archive of files), and results are collected in memory
+  before they are returned, even by the streaming methods.
 - **A busy main thread delays everyone.** Client traffic, new processes and
   timers depend on it. Running the server in its own Node.js process avoids
   sharing it with an application.
@@ -519,6 +521,13 @@ mode, and Postgres' TAP tests were not run.
 
 - **Contrib:** included. `pg_stat_statements`, `pg_walinspect`,
   `pg_freespacemap`, `pg_logicalinspect` and `intagg` have not been tested.
+- **The `extensions` option** adds the files of an extension archive to the
+  installation (`src/extensions.ts`). A library in it that imports a plain
+  memory, as single-user PGlite needs it, is rewritten to import a shared one:
+  a few bytes of its import section. This is meant for extensions built once,
+  with the flags of this server, and published in the plain form. pgvector
+  built that way ran in both kinds of PGlite (manual test, with a server
+  linked to export what pgvector calls).
 - **Third-party extensions are not part of the committed build.** An experiment
   in the working tree (not committed, before the barrier fix) gave:
 

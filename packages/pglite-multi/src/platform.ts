@@ -40,10 +40,15 @@ export interface Platform {
   /** Postgres: pglite-multi.wasm */
   loadModule(): Promise<WebAssembly.Module>
   /**
-   * The files Postgres needs besides the database (share/, lib/...)
-   * @param dir Where to unpack them, if they go to disk
+   * The archive of the files Postgres needs besides the database (share/,
+   * lib/...): pglite-multi-fs.tar.gz. See installation.ts.
    */
-  installation(dir?: string): Promise<Files>
+  loadInstallationArchive(): Promise<Uint8Array>
+  /**
+   * The content of a file
+   * @param what for the message of the error if it cannot be loaded
+   */
+  loadFile(url: URL, what: string): Promise<Uint8Array>
   /** The database directory on disk */
   directory(path: string): Files
   startWorker(
