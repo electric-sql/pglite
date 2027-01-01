@@ -953,6 +953,109 @@ describe('pglite-sync', () => {
     shape.unsubscribe()
   })
 
+  it('serializes json and array columns in COPY FROM data', async () => {
+    let feedMessages: (messages: MultiShapeMessage[]) => Promise<void> = async (
+      _,
+    ) => {}
+    MockMultiShapeStream.mockImplementation(() => ({
+      subscribe: vi.fn(
+        (cb: (messages: MultiShapeMessage[]) => Promise<void>) => {
+          feedMessages = (messages) =>
+            cb([
+              ...messages,
+              {
+                shape: 'shape',
+                headers: {
+                  control: 'up-to-date',
+                  global_last_seen_lsn: '0',
+                },
+              },
+            ])
+        },
+      ),
+      unsubscribeAll: vi.fn(),
+      isUpToDate: true,
+      shapes: {
+        shape: {
+          subscribe: vi.fn(),
+          unsubscribeAll: vi.fn(),
+        },
+      },
+    }))
+
+    await pg.exec(`
+      CREATE TABLE copy_types (
+        id INT PRIMARY KEY,
+        doc JSONB,
+        raw JSON,
+        tags TEXT[],
+        grid INT[],
+        docs JSONB[]
+      );
+    `)
+
+    const shape = await pg.electric.syncShapeToTable({
+      shape: {
+        url: 'http://localhost:3000/v1/shape',
+        params: { table: 'copy_types' },
+      },
+      table: 'copy_types',
+      primaryKey: ['id'],
+      initialInsertMethod: 'csv',
+      shapeKey: null,
+    })
+
+    // The Electric client delivers json and array values already parsed
+    const rows = [
+      {
+        id: 1,
+        doc: { a: 'x, "y"', b: [1, 2] },
+        raw: [1, 'two'],
+        tags: [
+          'plain',
+          'with, comma',
+          'with "quote"',
+          'back\\slash',
+          'NULL',
+          null,
+        ],
+        grid: [
+          [1, 2],
+          [3, 4],
+        ],
+        docs: [{ a: 1 }, null],
+      },
+      { id: 2, doc: 'a string', raw: '123', tags: [], grid: null, docs: [] },
+      { id: 3, doc: null, raw: false, tags: [''], grid: [], docs: ['s'] },
+      // With 'csv' the last insert is applied with INSERT, not COPY
+      { id: 4, doc: null, raw: null, tags: null, grid: null, docs: null },
+    ]
+
+    await feedMessages(
+      rows.map(
+        (value) =>
+          ({
+            headers: { operation: 'insert' },
+            key: `id${value.id}`,
+            value,
+            shape: 'shape',
+          }) as MultiShapeMessage,
+      ),
+    )
+
+    await vi.waitUntil(async () => {
+      const result = await pg.sql<{ count: number }>`
+        SELECT COUNT(*) as count FROM copy_types;
+      `
+      return result.rows[0].count === rows.length
+    })
+
+    const result = await pg.sql`SELECT * FROM copy_types ORDER BY id;`
+    expect(result.rows).toEqual(rows)
+
+    shape.unsubscribe()
+  })
+
   it('handles special characters in COPY FROM data', async () => {
     let feedMessages: (messages: MultiShapeMessage[]) => Promise<void> = async (
       _,
