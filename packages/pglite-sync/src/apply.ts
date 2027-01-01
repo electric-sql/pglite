@@ -319,6 +319,7 @@ export async function applyMessagesToTableWithJson({
     await pg.query(
       `
         INSERT INTO "${schema}"."${table}"
+        (${columns.map((x) => `"${x.column_name}"`).join(', ')})
         SELECT x.* from json_to_recordset($1) as x(${columns
           .map(
             (x) =>
