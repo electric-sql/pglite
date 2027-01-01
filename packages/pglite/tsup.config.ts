@@ -2,6 +2,7 @@ import { defineConfig } from 'tsup'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import fs from 'fs'
+import { unrefEmscriptenSetitimer } from './scripts/patch-emscripten'
 
 const thisFile = fileURLToPath(new URL(import.meta.url))
 const root = path.dirname(thisFile)
@@ -23,13 +24,16 @@ const replaceAssertPlugin = {
 const replaceProcessBindingPlugin = {
   name: 'replace-process-binding',
   setup(build: any) {
-    build.onLoad({ filter: /release[\\/]pglite\.js$/ }, async (args: any) => {
-      const contents = await fs.promises.readFile(args.path, 'utf8')
-      return {
-        contents: contents.replace(
+    build.onLoad({ filter: /release[\\/](?:pglite|initdb)\.js$/ }, async (args: any) => {
+      let contents = await fs.promises.readFile(args.path, 'utf8')
+      if (/pglite\.js$/.test(args.path)) {
+        contents = contents.replace(
           /process\.binding\((["'])constants\1\)/g,
           '{ fs: require("fs").constants }',
-        ),
+        )
+      }
+      return {
+        contents: unrefEmscriptenSetitimer(contents),
         loader: 'js',
       }
     })
