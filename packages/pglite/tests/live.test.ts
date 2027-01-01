@@ -829,6 +829,93 @@ await testEsmCjsAndDTC(async (importType) => {
       await unsubscribe()
     })
 
+    it('live changes and incrementalQuery with non-comparable column types', async () => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS jsonTable (
+          id INT PRIMARY KEY,
+          data JSON,
+          label TEXT
+        );
+        INSERT INTO jsonTable (id, data, label)
+        VALUES (1, '{"a": 1}', 'one'), (2, NULL, 'two');
+      `)
+
+      let updatedChanges: any[] = []
+      const changesEvent = new EventTarget()
+
+      const { initialChanges, unsubscribe } = await db.live.changes(
+        'SELECT * FROM jsonTable ORDER BY id;',
+        [],
+        'id',
+        (changes) => {
+          updatedChanges = changes
+          changesEvent.dispatchEvent(new Event('change'))
+        },
+      )
+
+      expect(
+        initialChanges.map((c: any) => [c.__op__, c.id, c.data, c.label]),
+      ).toEqual([
+        ['INSERT', 1, { a: 1 }, 'one'],
+        ['INSERT', 2, null, 'two'],
+      ])
+
+      let incrementalResults: any
+      const incEvent = new EventTarget()
+      const { initialResults, unsubscribe: unsubscribeInc } =
+        await db.live.incrementalQuery(
+          'SELECT * FROM jsonTable ORDER BY id;',
+          [],
+          'id',
+          (res) => {
+            incrementalResults = res
+            incEvent.dispatchEvent(new Event('change'))
+          },
+        )
+
+      expect(initialResults.rows).toEqual([
+        { id: 1, data: { a: 1 }, label: 'one' },
+        { id: 2, data: null, label: 'two' },
+      ])
+
+      const changesPromise = new Promise((resolve) =>
+        changesEvent.addEventListener('change', resolve, { once: true }),
+      )
+      const incPromise = new Promise((resolve) =>
+        incEvent.addEventListener('change', resolve, { once: true }),
+      )
+
+      await db.exec(`
+        UPDATE jsonTable SET data = '{"a": 2}' WHERE id = 1;
+        UPDATE jsonTable SET label = 'two-updated' WHERE id = 2;
+      `)
+
+      await Promise.all([changesPromise, incPromise])
+
+      expect(
+        updatedChanges
+          .map((c: any) => [
+            c.__op__,
+            c.id,
+            c.data,
+            c.label,
+            c.__changed_columns__,
+          ])
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['UPDATE', 1, { a: 2 }, null, ['data']],
+        ['UPDATE', 2, null, 'two-updated', ['label']],
+      ])
+
+      expect(incrementalResults.rows).toEqual([
+        { id: 1, data: { a: 2 }, label: 'one' },
+        { id: 2, data: null, label: 'two-updated' },
+      ])
+
+      await unsubscribe()
+      await unsubscribeInc()
+    })
+
     it('basic live changes', async () => {
       await db.exec(`
         CREATE TABLE IF NOT EXISTS testTable (

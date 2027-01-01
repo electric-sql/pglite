@@ -327,13 +327,54 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
           const columns = [
             ...(
               await tx.query<any>(`
-                SELECT column_name, data_type, udt_schema, udt_name
-                FROM information_schema.columns 
-                WHERE table_name = 'live_query_${id}_view'
+                SELECT
+                  c.column_name,
+                  c.data_type,
+                  c.udt_schema,
+                  c.udt_name,
+                  (
+                    base_t.typtype IN ('e', 'r', 'm')
+                    OR EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.pg_operator o
+                      WHERE o.oprname = '='
+                        AND o.oprleft = base_t.oid
+                        AND o.oprright = base_t.oid
+                    )
+                  ) AS has_eq
+                FROM information_schema.columns c
+                JOIN pg_catalog.pg_class cls
+                  ON cls.relname = c.table_name
+                  AND cls.relnamespace = pg_catalog.pg_my_temp_schema()
+                JOIN pg_catalog.pg_attribute a
+                  ON a.attrelid = cls.oid
+                  AND a.attname = c.column_name
+                  AND a.attnum > 0
+                  AND NOT a.attisdropped
+                JOIN pg_catalog.pg_type t
+                  ON t.oid = a.atttypid
+                JOIN pg_catalog.pg_type base_t
+                  ON base_t.oid = CASE
+                    WHEN t.typelem <> 0 AND t.typlen = -1 THEN t.typelem
+                    WHEN t.typtype = 'd' THEN t.typbasetype
+                    ELSE t.oid
+                  END
+                WHERE c.table_name = 'live_query_${id}_view'
               `)
             ).rows,
-            { column_name: '__after__', data_type: 'integer' },
+            { column_name: '__after__', data_type: 'integer', has_eq: true },
           ]
+
+          const colDistinct = ({
+            column_name,
+            has_eq,
+          }: {
+            column_name: string
+            has_eq: boolean
+          }) =>
+            has_eq
+              ? `curr."${column_name}" IS DISTINCT FROM prev."${column_name}"`
+              : `curr."${column_name}"::text IS DISTINCT FROM prev."${column_name}"::text`
 
           // Init state tables as empty temp table
           await tx.exec(`
@@ -387,24 +428,23 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                   SELECT 
                     'UPDATE' AS __op__,
                     ${columns
-                      .map(
-                        ({ column_name, data_type, udt_schema, udt_name }) =>
-                          column_name === key
-                            ? `curr."${column_name}" AS "${column_name}"`
-                            : `CASE 
-                              WHEN curr."${column_name}" IS DISTINCT FROM prev."${column_name}" 
-                              THEN curr."${column_name}"
-                              ELSE NULL${data_type === 'USER-DEFINED' ? `::"${udt_schema}"."${udt_name}"` : ``}
-                              END AS "${column_name}"`,
+                      .map((col) =>
+                        col.column_name === key
+                          ? `curr."${col.column_name}" AS "${col.column_name}"`
+                          : `CASE 
+                              WHEN ${colDistinct(col)} 
+                              THEN curr."${col.column_name}"
+                              ELSE NULL${col.data_type === 'USER-DEFINED' ? `::"${col.udt_schema}"."${col.udt_name}"` : ``}
+                              END AS "${col.column_name}"`,
                       )
                       .join(',\n')},
                       ARRAY(SELECT unnest FROM unnest(ARRAY[${columns
                         .filter(({ column_name }) => column_name !== key)
                         .map(
-                          ({ column_name }) =>
+                          (col) =>
                             `CASE
-                              WHEN curr."${column_name}" IS DISTINCT FROM prev."${column_name}" 
-                              THEN '${column_name}' 
+                              WHEN ${colDistinct(col)} 
+                              THEN '${col.column_name}' 
                               ELSE NULL 
                               END`,
                         )
@@ -413,7 +453,10 @@ const setup = async (pg: PGliteInterface, _emscriptenOpts: any) => {
                         )}]) WHERE unnest IS NOT NULL) AS __changed_columns__
                   FROM curr
                   INNER JOIN prev ON curr."${key}" = prev."${key}"
-                  WHERE NOT (curr IS NOT DISTINCT FROM prev)
+                  WHERE ${columns
+                    .filter(({ column_name }) => column_name !== key)
+                    .map(colDistinct)
+                    .join(' OR ')}
                 )
               SELECT * FROM data_diff;
             `)
