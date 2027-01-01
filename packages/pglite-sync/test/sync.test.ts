@@ -1,8 +1,8 @@
-import { ShapeStreamOptions } from '@electric-sql/client'
+import { ChangeMessage, Offset, ShapeStreamOptions } from '@electric-sql/client'
 import { MultiShapeMessages } from '@electric-sql/experimental'
 import { PGlite, PGliteInterfaceExtensions } from '@electric-sql/pglite'
 import { Mock, beforeEach, describe, expect, it, vi } from 'vitest'
-import { electricSync } from '../src/index.js'
+import { electricSync, type InitialInsertMethod } from '../src/index.js'
 import { MultiShapeStream } from '@electric-sql/experimental'
 
 type MultiShapeMessage = MultiShapeMessages<any>
@@ -1889,5 +1889,575 @@ describe('pglite-sync', () => {
     ])
 
     shape.unsubscribe()
+  })
+
+  describe('resuming from persisted state', () => {
+    it('receives changes again that were not committed before the restart', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 10 })
+      await deliver('todo', { upToDate: 10 })
+
+      // The change waits in memory until the project shape also reaches LSN 20
+      await deliver('todo', {
+        changes: [insertTask({ offset: '20_0', id: 1, task: 'Write' })],
+        upToDate: 20,
+      })
+      expect(await getTasks()).toEqual([])
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 20 })
+
+      expect(await getTasks()).toEqual(['Write'])
+    })
+
+    it('does not apply changes again that were committed before the restart', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      // The first two changes are one transaction. Only that one can be committed.
+      await deliver('todo', {
+        changes: [
+          insertTask({ offset: '20_0', id: 1, task: 'Write', last: false }),
+          insertTask({ offset: '20_1', id: 2, task: 'Review' }),
+          insertTask({ offset: '30_0', id: 3, task: 'Send' }),
+        ],
+        upToDate: 30,
+      })
+      expect(await getTasks()).toEqual(['Write', 'Review'])
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Write', 'Review', 'Send'])
+    })
+
+    it('does not apply initial rows again that were committed before the restart', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('todo', {
+        changes: [initialTask({ offset: '0_0', id: 1, task: 'Write' })],
+      })
+      await deliver('todo', {
+        changes: [insertTask({ offset: '20_0', id: 2, task: 'Send' })],
+        upToDate: 20,
+      })
+      await deliver('project', { upToDate: 10 })
+      expect(await getTasks()).toEqual(['Write'])
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 20 })
+
+      expect(await getTasks()).toEqual(['Write', 'Send'])
+    })
+
+    it('receives initial rows again that were not committed after a refetch', async () => {
+      const { startSync, deliver, refetch, getTasks } =
+        await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      await deliver('todo', { upToDate: 20 })
+      const releaseDatabase = await holdDatabase()
+
+      // The refetch commits an empty table while the initial rows arrive
+      await refetch('todo')
+      await deliver('todo', {
+        changes: [initialTask({ offset: '0_0', id: 1, task: 'Write' })],
+      })
+      await releaseDatabase()
+      expect(await getTasks()).toEqual([])
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+      await deliver('todo', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Write'])
+    })
+
+    it('does not replace an updated row with the older row from a move-in', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      await deliver('todo', {
+        changes: [
+          moveInTask({ offset: '15_0', id: 1, task: 'Write' }),
+          updateTask({ offset: '20_0', id: 1, task: 'Rewrite' }),
+          insertTask({ offset: '30_0', id: 2, task: 'Send' }),
+        ],
+        upToDate: 30,
+      })
+      expect(await getTasks()).toEqual(['Rewrite'])
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Rewrite', 'Send'])
+    })
+
+    it('does not apply compacted changes again that were committed before the restart', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      // Electric removes the lsn of a change when it compacts the log
+      await deliver('todo', {
+        changes: [compactedTask({ offset: '15_0', id: 1, task: 'Write' })],
+      })
+      await deliver('todo', {
+        changes: [insertTask({ offset: '30_0', id: 2, task: 'Send' })],
+        upToDate: 30,
+      })
+      expect(await getTasks()).toEqual(['Write'])
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Write', 'Send'])
+    })
+
+    it('does not apply a move-in again that was committed before the restart', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      await deliver('todo', {
+        changes: [moveInTask({ offset: '15_1', id: 1, task: 'Write' })],
+        upToDate: 20,
+      })
+      sync.unsubscribe()
+      await pg.exec(`UPDATE todo SET task = 'Local edit';`)
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+      await deliver('todo', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Local edit'])
+    })
+
+    it('does not apply a move-in again that was committed with an older change', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('todo', {
+        changes: [
+          insertTask({ offset: '10_0', id: 1, task: 'Write' }),
+          moveInTask({ offset: '10_1', id: 2, task: 'Send' }),
+        ],
+        upToDate: 20,
+      })
+      await deliver('project', { upToDate: 20 })
+      sync.unsubscribe()
+      await pg.exec(`UPDATE todo SET task = 'Local edit' WHERE id = 2;`)
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+      await deliver('todo', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Write', 'Local edit'])
+    })
+
+    it.each(['after', 'before'])(
+      'does not commit a move-in %s a change that cannot be committed yet',
+      async (order) => {
+        const { startSync, deliver, compact, getTasks } =
+          await createTestContext()
+        const sync = await startSync()
+        const changes =
+          order === 'after'
+            ? [
+                insertTask({ offset: '20_0', id: 1, task: 'Write' }),
+                moveInTask({ offset: '20_1', id: 2, task: 'Send' }),
+              ]
+            : [
+                moveInTask({ offset: '10_1', id: 1, task: 'Write' }),
+                insertTask({ offset: '20_0', id: 2, task: 'Send' }),
+              ]
+        await deliver('todo', { changes, upToDate: 20 })
+        await deliver('project', { upToDate: 10 })
+        expect(await getTasks()).toEqual([])
+        sync.unsubscribe()
+        compact('todo')
+
+        await startSync()
+        await deliver('todo', { upToDate: 20 })
+        await deliver('project', { upToDate: 20 })
+
+        expect(await getTasks()).toEqual(['Write', 'Send'])
+      },
+    )
+
+    it.each(['insert', 'json', 'csv'] as const)(
+      'applies two move-ins of the same row that waited for an older change with %s',
+      async (initialInsertMethod) => {
+        const { startSync, deliver, getTasks } = await createTestContext()
+        const sync = await startSync({ initialInsertMethod })
+        await deliver('todo', {
+          changes: [
+            insertTask({ offset: '20_0', id: 1, task: 'Write' }),
+            moveInTask({ offset: '20_1', id: 2, task: 'Draft' }),
+          ],
+          upToDate: 20,
+        })
+        await deliver('todo', {
+          changes: [
+            moveInTask({ offset: '20_2', id: 2, task: 'Send' }),
+            insertTask({ offset: '30_0', id: 3, task: 'Review' }),
+          ],
+          upToDate: 30,
+        })
+
+        await deliver('project', { upToDate: 30 })
+
+        expect(await getTasks()).toEqual(['Write', 'Send', 'Review'])
+        sync.unsubscribe()
+      },
+    )
+
+    it('does not skip changes that arrive while a commit is queued', async () => {
+      const { startSync, deliver, moveStreamOffset, getTasks } =
+        await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      const releaseDatabase = await holdDatabase()
+      await deliver('todo', {
+        changes: [insertTask({ offset: '10_0', id: 1, task: 'Write' })],
+        upToDate: 10,
+      })
+
+      // The stream moves its offset before it delivers the messages
+      moveStreamOffset('todo', {
+        changes: [insertTask({ offset: '20_0', id: 2, task: 'Send' })],
+        upToDate: 20,
+      })
+      await releaseDatabase()
+      expect(await getTasks()).toEqual(['Write'])
+      sync.unsubscribe()
+
+      await startSync()
+
+      expect(await getTasks()).toEqual(['Write', 'Send'])
+    })
+
+    it.each(['an lsn', 'no lsn'])(
+      'does not skip changes that arrive in SSE mode behind a change with %s',
+      async (lsn) => {
+        const { startSync, deliver, moveStreamOffset, getTasks } =
+          await createTestContext()
+        const sync = await startSync()
+        await deliver('project', { upToDate: 30 })
+
+        const createTask = lsn === 'an lsn' ? insertTask : moveInTask
+
+        // In SSE mode the stream can read two batches before it delivers the first
+        const firstBatch = {
+          changes: [createTask({ offset: '20_0', id: 1, task: 'Write' })],
+          upToDate: 20,
+        }
+        await deliver('todo', firstBatch, () =>
+          moveStreamOffset('todo', {
+            changes: [insertTask({ offset: '30_0', id: 2, task: 'Send' })],
+            upToDate: 30,
+          }),
+        )
+        expect(await getTasks()).toEqual(['Write'])
+        sync.unsubscribe()
+
+        await startSync()
+
+        expect(await getTasks()).toEqual(['Write', 'Send'])
+      },
+    )
+
+    it('does not apply a move-in again that was committed in SSE mode', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      await deliver('todo', {
+        changes: [moveInTask({ offset: '15_1', id: 1, task: 'Write' })],
+        offset: '20_0',
+        upToDate: 20,
+      })
+      sync.unsubscribe()
+      await pg.exec(`UPDATE todo SET task = 'Local edit';`)
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+      await deliver('todo', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Local edit'])
+    })
+
+    it('does not apply a change again that was committed with a move-in in SSE mode', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      await deliver('todo', {
+        changes: [
+          insertTask({ offset: '20_1', id: 1, task: 'Draft', last: false }),
+          updateTask({ offset: '20_2', id: 1, task: 'Write' }),
+          moveInTask({ offset: '20_3', id: 2, task: 'Send' }),
+        ],
+        offset: '20_0',
+        upToDate: 20,
+      })
+      sync.unsubscribe()
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+      await deliver('todo', {
+        changes: [insertTask({ offset: '30_0', id: 3, task: 'Review' })],
+        upToDate: 30,
+      })
+
+      expect(await getTasks()).toEqual(['Write', 'Send', 'Review'])
+    })
+
+    it('does not move the saved offset back when a move-in arrives in SSE mode', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync()
+      await deliver('project', { upToDate: 20 })
+      await deliver('todo', {
+        changes: [
+          insertTask({ offset: '10_0', id: 1, task: 'Draft' }),
+          updateTask({ offset: '20_1', id: 1, task: 'Write' }),
+        ],
+        offset: '20_0',
+        upToDate: 20,
+      })
+      await deliver('todo', {
+        changes: [moveInTask({ offset: '20_2', id: 2, task: 'Send' })],
+        offset: '20_0',
+        upToDate: 20,
+      })
+      sync.unsubscribe()
+      await pg.exec(`UPDATE todo SET task = 'Local edit' WHERE id = 1;`)
+
+      await startSync()
+      await deliver('project', { upToDate: 30 })
+      await deliver('todo', { upToDate: 30 })
+
+      expect(await getTasks()).toEqual(['Local edit', 'Send'])
+    })
+
+    it('resumes a shape that started from now', async () => {
+      const { startSync, deliver, getTasks } = await createTestContext()
+      const sync = await startSync({ todoOffset: 'now' })
+      await deliver('project', { upToDate: 10 })
+      await deliver('todo', { offset: '5_0', upToDate: 10 })
+      await deliver('todo', {
+        changes: [insertTask({ offset: '20_0', id: 1, task: 'Write' })],
+        upToDate: 20,
+      })
+      sync.unsubscribe()
+
+      await startSync({ todoOffset: 'now' })
+      await deliver('project', { upToDate: 20 })
+
+      expect(await getTasks()).toEqual(['Write'])
+    })
+
+    type ShapeName = 'project' | 'todo'
+    type LogItem = { offset: string; message: MultiShapeMessage }
+    type ShapeResponse = {
+      offset?: string
+      changes?: LogItem[]
+      upToDate?: number
+    }
+    type Task = { offset: string; id: number; task: string; last?: boolean }
+
+    const insertTask = ({ last = true, ...task }: Task) =>
+      changeTask(task, { operation: 'insert', ...getPosition(task, last) })
+
+    const updateTask = ({ last = true, ...task }: Task) =>
+      changeTask(task, { operation: 'update', ...getPosition(task, last) })
+
+    const initialTask = (task: Task) =>
+      changeTask(task, { operation: 'insert' })
+
+    const compactedTask = (task: Task) =>
+      changeTask(task, { operation: 'insert' })
+
+    const moveInTask = (task: Task) =>
+      changeTask(task, { operation: 'insert', is_move_in: true })
+
+    const changeTask = (
+      { offset, id, task }: Task,
+      headers: ChangeMessage<any>['headers'],
+    ): LogItem => ({
+      offset,
+      message: {
+        shape: 'todo',
+        key: `todo/${id}`,
+        value: { id, task, done: false },
+        headers,
+      },
+    })
+
+    const getPosition = ({ offset }: Task, last: boolean) => {
+      const [lsn, position] = offset.split('_')
+      return { lsn, op_position: Number(position), last }
+    }
+
+    // Keeps every commit in the queue until the returned function is called
+    const holdDatabase = () =>
+      new Promise<() => Promise<void>>((resolveHold) => {
+        const transaction = pg.transaction(
+          () =>
+            new Promise<void>((release) =>
+              resolveHold(() => {
+                release()
+                return transaction
+              }),
+            ),
+        )
+      })
+
+    const isAfter = (offset: string, requestedOffset: string) => {
+      const [lsn, position = 0] = offset.split('_').map(Number)
+      const [requestedLsn, requestedPosition = 0] = requestedOffset
+        .split('_')
+        .map(Number)
+      return (
+        lsn > requestedLsn ||
+        (lsn === requestedLsn && position > requestedPosition)
+      )
+    }
+
+    // Keeps the log of each shape, and like Electric sends everything after the
+    // requested offset when a new stream starts
+    async function createTestContext() {
+      await pg.exec(`CREATE TABLE project (id INTEGER PRIMARY KEY);`)
+      const logs: Record<ShapeName, { items: LogItem[]; upToDate?: number }> = {
+        project: { items: [] },
+        todo: { items: [] },
+      }
+      let streams: Record<string, { lastOffset: string }>
+      let publish: (messages: MultiShapeMessage[]) => Promise<void>
+
+      MockMultiShapeStream.mockImplementation(
+        ({
+          shapes,
+        }: {
+          shapes: Record<string, { offset?: string; handle?: string }>
+        }) => {
+          streams = Object.fromEntries(
+            Object.entries(shapes).map(([name, { offset, handle }]) => [
+              name,
+              { lastOffset: offset ?? '-1', shapeHandle: handle ?? 'handle' },
+            ]),
+          )
+          return {
+            subscribe: vi.fn((callback) => (publish = callback)),
+            unsubscribeAll: vi.fn(),
+            isUpToDate: true,
+            shapes: streams,
+          }
+        },
+      )
+
+      const startSync = async ({
+        todoOffset,
+        initialInsertMethod,
+      }: {
+        todoOffset?: string
+        initialInsertMethod?: InitialInsertMethod
+      } = {}) => {
+        const url = 'http://localhost:3000/v1/shape'
+        const sync = await pg.electric.syncShapesToTables({
+          key: 'app',
+          initialInsertMethod,
+          shapes: {
+            project: { shape: { url }, table: 'project', primaryKey: ['id'] },
+            todo: {
+              shape: { url, offset: todoOffset as Offset | undefined },
+              table: 'todo',
+              primaryKey: ['id'],
+            },
+          },
+        })
+        for (const name of ['project', 'todo'] as const) {
+          const { items, upToDate } = logs[name]
+          const stream = streams[name]
+          const changes = items.filter(({ offset }) =>
+            isAfter(offset, stream.lastOffset),
+          )
+          stream.lastOffset = changes.at(-1)?.offset ?? stream.lastOffset
+          await publish(toMessages(name, { changes, upToDate }))
+        }
+        return sync
+      }
+
+      const deliver = async (
+        name: ShapeName,
+        response: ShapeResponse,
+        beforePublish = () => {},
+      ) => {
+        moveStreamOffset(name, response)
+        beforePublish()
+        await publish(toMessages(name, response))
+      }
+
+      const refetch = async (name: ShapeName) => {
+        logs[name] = { items: [] }
+        streams[name].lastOffset = '-1'
+        await publish([{ shape: name, headers: { control: 'must-refetch' } }])
+      }
+
+      // Electric removes the other headers when it compacts the log
+      const compact = (name: ShapeName) => {
+        for (const { message } of logs[name].items) {
+          const { operation } = (message as ChangeMessage<any>).headers
+          message.headers = { operation }
+        }
+      }
+
+      const moveStreamOffset = (
+        name: ShapeName,
+        {
+          changes = [],
+          offset = changes.at(-1)?.offset,
+          upToDate,
+        }: ShapeResponse,
+      ) => {
+        logs[name].items.push(...changes)
+        logs[name].upToDate = upToDate
+        if (offset) streams[name].lastOffset = offset
+      }
+
+      const toMessages = (
+        name: ShapeName,
+        { changes = [], upToDate }: ShapeResponse,
+      ): MultiShapeMessage[] => [
+        ...changes.map(({ message }) => message),
+        ...(upToDate === undefined
+          ? []
+          : [
+              {
+                shape: name,
+                headers: {
+                  control: 'up-to-date' as const,
+                  global_last_seen_lsn: upToDate.toString(),
+                },
+              },
+            ]),
+      ]
+
+      const getTasks = async () =>
+        (
+          await pg.query<{ task: string }>(`SELECT task FROM todo ORDER BY id;`)
+        ).rows.map(({ task }) => task)
+
+      return {
+        startSync,
+        deliver,
+        refetch,
+        compact,
+        moveStreamOffset,
+        getTasks,
+      }
+    }
   })
 })
