@@ -1,5 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { type Server, type Socket, createServer } from 'net'
+import { NotificationScanner } from './notifications'
 
 // Connection queue timeout in milliseconds
 export const CONNECTION_QUEUE_TIMEOUT = 60000 // 60 seconds
@@ -32,10 +33,16 @@ class QueryQueueManager {
   private db: PGlite
   private debug: boolean
   private lastHandlerId: null | number = null
+  private onNotification?: (fromHandlerId: number, message: Buffer) => void
 
-  constructor(db: PGlite, debug = false) {
+  constructor(
+    db: PGlite,
+    debug = false,
+    onNotification?: (fromHandlerId: number, message: Buffer) => void,
+  ) {
     this.db = db
     this.debug = debug
+    this.onNotification = onNotification
   }
 
   private log(message: string, ...args: any[]): void {
@@ -106,6 +113,7 @@ class QueryQueueManager {
       )
 
       let result = 0
+      const scanner = new NotificationScanner()
       try {
         // Execute the query with exclusive access to PGlite
         await this.db.runExclusive(async () => {
@@ -113,6 +121,9 @@ class QueryQueueManager {
             onRawData: (data) => {
               result += data.length
               query.onData(data)
+              for (const notification of scanner.scan(data)) {
+                this.onNotification?.(query.handlerId, notification)
+              }
             },
           })
         })
@@ -193,6 +204,7 @@ export class PGLiteSocketHandler extends EventTarget {
   private idleTimer?: NodeJS.Timeout
   private idleTimeout: number
   private lastActivityTime: number = Date.now()
+  private hasSentQuery = false
 
   // Static counter for generating unique handler IDs
   private static nextHandlerId = 1
@@ -339,6 +351,19 @@ export class PGLiteSocketHandler extends EventTarget {
     return this.socket !== null
   }
 
+  /**
+   * Sends this client a notification raised by another client's query.
+   * Queries run one at a time, so this client is never partway through
+   * receiving a message of its own. A client that has not sent a query yet
+   * cannot be listening, and may still be connecting.
+   */
+  public sendNotification(message: Buffer): void {
+    if (this.active && this.hasSentQuery && this.socket?.writable) {
+      this.inspectData('outgoing', message)
+      this.socket.write(message)
+    }
+  }
+
   private handleSslRequest(): boolean {
     if (this.messageBuffer.length < SSL_REQUEST_LENGTH) {
       return false
@@ -449,6 +474,11 @@ export class PGLiteSocketHandler extends EventTarget {
         if (!this.active || !this.socket) {
           this.log(`handleData: socket no longer active, stopping processing`)
           break
+        }
+
+        // LISTEN can only arrive in a Query ('Q') or a Parse ('P')
+        if (message[0] === 0x51 || message[0] === 0x50) {
+          this.hasSentQuery = true
         }
 
         let socketWriteError: any = undefined
@@ -636,7 +666,19 @@ export class PGLiteSocketServer extends EventTarget {
     this.maxConnections = options.maxConnections ?? 1
 
     // Create the shared query queue
-    this.queryQueue = new QueryQueueManager(this.db, this.debug)
+    // All clients share one session, so Postgres sends every notification to
+    // whichever client's query is running. Pass them on to the others too.
+    this.queryQueue = new QueryQueueManager(
+      this.db,
+      this.debug,
+      (fromHandlerId, message) => {
+        for (const handler of this.handlers) {
+          if (handler.handlerId !== fromHandlerId) {
+            handler.sendNotification(message)
+          }
+        }
+      },
+    )
 
     this.log(`constructor: created server on ${this.getServerConn()}`)
     this.log(`constructor: max connections: ${this.maxConnections}`)

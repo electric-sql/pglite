@@ -295,6 +295,7 @@ the `path` option shown above instead of passing the generated URL directly.
 ### Limitations and Tips
 
 - Multiple concurrent connections are supported through a **multiplexer** over the single conn, therefore not all cases might be covered.
+- All connections share one session, so every connection receives every `NOTIFY` on a channel that any of them listens to.
 - For development purposes, using an in-memory database (`--db=memory://`) is fastest but data won't persist after the server is stopped.
 - For persistent storage, specify a file path for the database (e.g., `--db=./data/mydb`).
 - When using debug mode (`--debug=1` or higher), additional protocol information will be displayed in the console.
