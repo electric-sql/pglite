@@ -95,6 +95,16 @@ export function tests(env, dbFilename, target) {
       }
       page = await context.newPage()
       await page.goto(BASE_URL)
+      if (profileDir) {
+        // On macOS, WebKit keeps OPFS files outside the profile directory, so
+        // the databases of the previous run are still there
+        await page.evaluate(async () => {
+          const root = await navigator.storage.getDirectory()
+          for (const name of await Array.fromAsync(root.keys())) {
+            await root.removeEntry(name, { recursive: true })
+          }
+        })
+      }
       await populateGlobals(page)
 
       attachDiagnostics(page, target)
