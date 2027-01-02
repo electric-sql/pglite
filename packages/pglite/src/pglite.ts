@@ -40,6 +40,12 @@ import {
 } from './initdb'
 
 import { pglUtils } from '@electric-sql/pglite-utils'
+import {
+  adaptExports,
+  isPositionIndependent,
+  pieLayout,
+  placeImports,
+} from './pie.js'
 
 class CurrentQuery {
   results: BackendMessage[] = []
@@ -372,15 +378,33 @@ export class PGlite
         this.#printErr(text)
       },
       instantiateWasm: (imports, successCallback) => {
+        // The server is position independent: it is told where it goes in
+        // its memory, see pie.ts.
+        let memoryBase: number | undefined
         pglUtils
           .instantiateWasm(
-            imports,
+            (module) => {
+              if (!isPositionIndependent(module)) return imports
+              const layout = pieLayout(module)
+              memoryBase = layout.memoryBase
+              return placeImports(
+                imports,
+                // (the glue has put its table in the options)
+                (emscriptenOpts as any).wasmTable,
+                layout,
+              )
+            },
             options.pgliteWasmModule ??
               (() => new URL('../release/pglite.wasm', import.meta.url)),
           )
           .then(({ instance, module }) => {
-            // @ts-ignore wrong type in Emscripten typings
-            successCallback(instance, module)
+            successCallback(
+              memoryBase === undefined
+                ? instance
+                : adaptExports(instance, memoryBase),
+              // @ts-ignore wrong type in Emscripten typings
+              module,
+            )
           })
         return {}
       },

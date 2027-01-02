@@ -32,17 +32,55 @@ export async function startArtifactDownload(url: URL) {
 // compile them on subsequent calls.
 const cachedWasmModules = new Map<string, WebAssembly.Module>()
 
+// The compiled module of `moduleSource` (see instantiateWasm), for a caller
+// that needs to look at the module before it can give it its imports.
+async function compileWasm(
+  moduleSource: WebAssembly.Module | (() => URL),
+): Promise<WebAssembly.Module> {
+  if (typeof moduleSource !== 'function') {
+    return moduleSource
+  }
+  const moduleUrl = moduleSource()
+  const key = moduleUrl.toString()
+  if (!cachedWasmModules.has(key)) {
+    let module: WebAssembly.Module
+    if (IN_NODE) {
+      const fs = await import('fs/promises')
+      module = await WebAssembly.compile(await fs.readFile(moduleUrl))
+    } else {
+      if (!artifactDownloadPromises.has(key)) {
+        startArtifactDownload(moduleUrl)
+      }
+      const response = await artifactDownloadPromises.get(key)
+      module = await WebAssembly.compileStreaming(response!.clone())
+    }
+    cachedWasmModules.set(key, module)
+  }
+  return cachedWasmModules.get(key)!
+}
+
 // `moduleSource` is either a precompiled module or a function returning its URL.
 // Callers that pass a precompiled module may run where `import.meta.url` is not
 // a valid base URL (for example an IIFE or CJS bundle), so the URL must not be
 // built eagerly.
+// `imports` can be a function that makes the imports for the compiled module.
 export async function instantiateWasm(
-  imports: WebAssembly.Imports,
+  imports:
+    | WebAssembly.Imports
+    | ((module: WebAssembly.Module) => WebAssembly.Imports),
   moduleSource: WebAssembly.Module | (() => URL),
 ): Promise<{
   instance: WebAssembly.Instance
   module: WebAssembly.Module
 }> {
+  if (typeof imports === 'function') {
+    const module = await compileWasm(moduleSource)
+    return {
+      instance: await WebAssembly.instantiate(module, imports(module)),
+      module,
+    }
+  }
+
   if (typeof moduleSource !== 'function') {
     return {
       instance: await WebAssembly.instantiate(moduleSource, imports),
