@@ -92,6 +92,7 @@ export const types = {
     from: [INT8],
     serialize: (x: bigint) => x.toString(),
     parse: (x: string) => {
+      if (x.length <= 15) return +x
       const n = BigInt(x)
       if (n < Number.MIN_SAFE_INTEGER || n > Number.MAX_SAFE_INTEGER) {
         return n // return BigInt
@@ -170,21 +171,35 @@ export const types = {
       if (!(x instanceof Uint8Array)) {
         throw new Error('Invalid input for bytea type')
       }
-      return (
-        '\\x' +
-        Array.from(x)
-          .map((byte) => byte.toString(16).padStart(2, '0'))
-          .join('')
-      )
+      const len = x.length
+      if (len === 0) return '\\x'
+      let out = '\\x'
+      for (let i = 0; i < len; i++) {
+        out += HEX_TABLE[x[i]]
+      }
+      return out
     },
     parse: (x: string): Uint8Array => {
-      const hexString = x.slice(2)
-      return Uint8Array.from({ length: hexString.length / 2 }, (_, idx) =>
-        parseInt(hexString.substring(idx * 2, (idx + 1) * 2), 16),
-      )
+      const len = (x.length - 2) >>> 1
+      const out = new Uint8Array(len)
+      for (let i = 0, j = 2; i < len; i++, j += 2) {
+        out[i] =
+          (HEX_NIBBLE[x.charCodeAt(j)] << 4) | HEX_NIBBLE[x.charCodeAt(j + 1)]
+      }
+      return out
     },
   },
 } satisfies TypeHandlers
+
+const HEX_TABLE = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0'),
+)
+const HEX_NIBBLE = new Uint8Array(128)
+for (let i = 0; i < 10; i++) HEX_NIBBLE[48 + i] = i
+for (let i = 0; i < 6; i++) {
+  HEX_NIBBLE[65 + i] = 10 + i
+  HEX_NIBBLE[97 + i] = 10 + i
+}
 
 export type Parser = (x: string, typeId?: number) => any
 export type Serializer = (x: any) => string

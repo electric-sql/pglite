@@ -142,7 +142,6 @@ export function identifier(
  * // > { query: 'SELECT * FROM foo WHERE id = 5', params: [] }
  * ```
  */
-
 export function raw(
   strings: TemplateStringsArray,
   ...values: any[]
@@ -151,6 +150,29 @@ export function raw(
     _templateType: 'part',
     str: String.raw(strings, ...values),
   }
+}
+
+const staticTemplateCache = new WeakMap<TemplateStringsArray, string>()
+
+/** @internal Fast static template check & SQL lookup */
+export function resolveStaticTemplate(
+  strings: TemplateStringsArray,
+  values: any[],
+): string | null {
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i]
+    if (v !== null && typeof v === 'object' && v._templateType !== undefined) {
+      return null
+    }
+  }
+  const cached = staticTemplateCache.get(strings)
+  if (cached !== undefined) return cached
+  let out = strings[0]
+  for (let i = 0; i < values.length; i++) {
+    out += '$' + (i + 1) + strings[i + 1]
+  }
+  staticTemplateCache.set(strings, out)
+  return out
 }
 
 /**
@@ -171,12 +193,17 @@ export function query(
   strings: TemplateStringsArray,
   ...values: any[]
 ): TemplatedQuery {
+  const fastSql = resolveStaticTemplate(strings, values)
+  if (fastSql !== null) {
+    return { query: fastSql, params: values }
+  }
   const { strings: queryStringParts, values: params } = sql(strings, ...values)
+  let out = queryStringParts[0]
+  for (let idx = 0; idx < params.length; idx++) {
+    out += '$' + (idx + 1) + queryStringParts[idx + 1]
+  }
   return {
-    query: [
-      queryStringParts[0],
-      ...params.flatMap((_, idx) => [`$${idx + 1}`, queryStringParts[idx + 1]]),
-    ].join(''),
+    query: out,
     params: params,
   }
 }
