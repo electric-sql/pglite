@@ -10,7 +10,12 @@ function byteLengthUtf8(str: string): number {
     const code = str.charCodeAt(i)
     if (code > 0x7f && code <= 0x7ff) byteLength++
     else if (code > 0x7ff && code <= 0xffff) byteLength += 2
-    if (code >= 0xdc00 && code <= 0xdfff) i-- // trail surrogate
+    if (code >= 0xdc00 && code <= 0xdfff && i > 0) {
+      // A trail surrogate makes a 4-byte pair only with a lead surrogate before
+      // it; a lone one is encoded as U+FFFD and the previous char counts alone.
+      const previous = str.charCodeAt(i - 1)
+      if (previous >= 0xd800 && previous <= 0xdbff) i--
+    }
   }
   return byteLength
 }
