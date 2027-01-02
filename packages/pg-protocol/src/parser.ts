@@ -348,13 +348,15 @@ export class Parser {
   }
 
   #parseDataRowMessage(offset: number, length: number, bytes: ArrayBuffer) {
-    this.#reader.setBuffer(offset, bytes)
-    const fieldCount = this.#reader.int16()
+    // Looked up once per row, see the comment on BufferReader
+    const reader = this.#reader
+    reader.setBuffer(offset, bytes)
+    const fieldCount = reader.int16()
     const fields: (string | null)[] = new Array(fieldCount)
     for (let i = 0; i < fieldCount; i++) {
-      const len = this.#reader.int32()
+      const len = reader.int32()
       // a -1 for length means the value of the field is null
-      fields[i] = len === -1 ? null : this.#reader.string(len)
+      fields[i] = len === -1 ? null : reader.string(len)
     }
     return new DataRowMessage(length, fields)
   }
