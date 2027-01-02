@@ -29,6 +29,17 @@ import {
 } from '@electric-sql/pg-protocol/messages'
 import { makePGliteError, TransactionAbortedError } from './errors.js'
 
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  const length = chunks.reduce((total, chunk) => total + chunk.length, 0)
+  const result = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.length
+  }
+  return result
+}
+
 export abstract class BasePGlite
   implements Pick<PGliteInterface, 'query' | 'sql' | 'exec' | 'transaction'>
 {
@@ -261,51 +272,51 @@ export abstract class BasePGlite
       this.#log('runQuery', query, params, options)
       await this._handleBlob(options?.blob)
 
-      let results = []
+      // Each call into Postgres has a cost (for a PGliteWorker it is a round
+      // trip to another thread), so send as many messages together as possible.
+      const parse = serializeProtocol.parse({
+        text: query,
+        types: options?.paramTypes,
+      })
+      const bindAndExecute = (values: (string | null)[]) => [
+        serializeProtocol.bind({ values }),
+        serializeProtocol.describe({ type: 'P' }),
+        serializeProtocol.execute({}),
+        serializeProtocol.sync(),
+      ]
+
+      let results: BackendMessage[] = []
+      let failed = true
 
       try {
-        const parseResults = await this.#execProtocolNoSync(
-          serializeProtocol.parse({ text: query, types: options?.paramTypes }),
-          options,
-        )
-
-        const dataTypeIDs = parseDescribeStatementResults(
-          await this.#execProtocolNoSync(
-            serializeProtocol.describe({ type: 'S' }),
-            options,
-          ),
-        )
-
-        const values = params.map((param, i) => {
-          const oid = dataTypeIDs[i]
-          if (param === null || param === undefined) {
-            return null
-          }
-          const serialize = options?.serializers?.[oid] ?? this.serializers[oid]
-          if (serialize) {
-            return serialize(param)
-          } else {
-            return param.toString()
-          }
-        })
-
-        results = [
-          ...parseResults,
-          ...(await this.#execProtocolNoSync(
-            serializeProtocol.bind({
-              values,
-            }),
-            options,
-          )),
-          ...(await this.#execProtocolNoSync(
-            serializeProtocol.describe({ type: 'P' }),
-            options,
-          )),
-          ...(await this.#execProtocolNoSync(
-            serializeProtocol.execute({}),
-            options,
-          )),
-        ]
+        let messages: Uint8Array[]
+        if (params.length === 0) {
+          messages = [parse, ...bindAndExecute([])]
+        } else {
+          // The types of the parameters are needed to serialize their values
+          const dataTypeIDs = parseDescribeStatementResults(
+            await this.#execProtocolNoSync(
+              concatBytes([parse, serializeProtocol.describe({ type: 'S' })]),
+              options,
+            ),
+          )
+          const values = params.map((param, i) => {
+            const oid = dataTypeIDs[i]
+            if (param === null || param === undefined) {
+              return null
+            }
+            const serialize =
+              options?.serializers?.[oid] ?? this.serializers[oid]
+            if (serialize) {
+              return serialize(param)
+            } else {
+              return param.toString()
+            }
+          })
+          messages = bindAndExecute(values)
+        }
+        results = await this.#execProtocolNoSync(concatBytes(messages), options)
+        failed = false
       } catch (e) {
         if (e instanceof DatabaseError) {
           const pgError = makePGliteError({ e, options, params, query })
@@ -313,12 +324,11 @@ export abstract class BasePGlite
         }
         throw e
       } finally {
-        results.push(
-          ...(await this.#execProtocolNoSync(
-            serializeProtocol.sync(),
-            options,
-          )),
-        )
+        // After an error Postgres skips every message until a Sync, which may
+        // not have been sent yet. If it has, another one does nothing.
+        if (failed) {
+          await this.#execProtocolNoSync(serializeProtocol.sync(), options)
+        }
       }
 
       await this._cleanupBlob()
@@ -345,12 +355,14 @@ export abstract class BasePGlite
       // No params so we can just send the query
       this.#log('runExec', query, options)
       await this._handleBlob(options?.blob)
-      let results = []
+      let results: BackendMessage[] = []
+      let failed = true
       try {
         results = await this.#execProtocolNoSync(
           serializeProtocol.query(query),
           options,
         )
+        failed = false
       } catch (e) {
         if (e instanceof DatabaseError) {
           const pgError = makePGliteError({
@@ -363,12 +375,10 @@ export abstract class BasePGlite
         }
         throw e
       } finally {
-        results.push(
-          ...(await this.#execProtocolNoSync(
-            serializeProtocol.sync(),
-            options,
-          )),
-        )
+        // A simple query needs no Sync of its own, unless it failed
+        if (failed) {
+          await this.#execProtocolNoSync(serializeProtocol.sync(), options)
+        }
       }
       this._cleanupBlob()
       if (!this.#inTransaction) {

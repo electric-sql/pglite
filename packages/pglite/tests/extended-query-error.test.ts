@@ -124,3 +124,72 @@ describe.each(['buffered', 'streamed'] as const)(
     })
   },
 )
+
+describe('query() error recovery', () => {
+  let db: PGlite
+
+  beforeEach(async () => {
+    db = await PGlite.create()
+    await db.exec(`
+      CREATE TABLE unique_values (id int PRIMARY KEY);
+      INSERT INTO unique_values VALUES (1);
+      CREATE TABLE checked_at_commit (
+        id int UNIQUE DEFERRABLE INITIALLY DEFERRED
+      );
+      INSERT INTO checked_at_commit VALUES (1);
+    `)
+  })
+
+  afterEach(async () => {
+    await db.close()
+  })
+
+  async function expectUsable() {
+    expect((await db.query('SELECT 42 AS value')).rows).toEqual([{ value: 42 }])
+    expect((await db.query('SELECT $1::int AS value', [42])).rows).toEqual([
+      { value: 42 },
+    ])
+  }
+
+  it.each([
+    { stage: 'Parse', query: 'SELECT FROM', params: [] },
+    { stage: 'Parse', query: 'SELECT $1 FROM', params: [1] },
+    { stage: 'Bind', query: 'SELECT $1::int', params: ['not-an-integer'] },
+    {
+      stage: 'Execute',
+      query: 'INSERT INTO unique_values VALUES (1)',
+      params: [],
+    },
+    {
+      stage: 'Execute',
+      query: 'INSERT INTO unique_values VALUES ($1)',
+      params: [1],
+    },
+    {
+      stage: 'commit',
+      query: 'INSERT INTO checked_at_commit VALUES (1)',
+      params: [],
+    },
+    {
+      stage: 'commit',
+      query: 'INSERT INTO checked_at_commit VALUES ($1)',
+      params: [1],
+    },
+  ])(
+    'reports the query and stays usable after a $stage error, with params $params',
+    async ({ query, params }) => {
+      await expect(db.query(query, params)).rejects.toMatchObject({
+        query,
+        params,
+      })
+      await expectUsable()
+    },
+  )
+
+  it('stays usable after a parameter that cannot be serialized', async () => {
+    await expect(
+      db.query('SELECT $1::bytea', ['not a Uint8Array']),
+    ).rejects.toThrow('Invalid input for bytea type')
+    await expectUsable()
+  })
+})
