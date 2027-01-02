@@ -765,7 +765,9 @@ export class PGLiteSocketServer extends EventTarget {
     if (!this.active) {
       this.log(`handleConnection: server not active, closing connection`)
       try {
-        socket.end()
+        // Nothing reads this socket, so end() might never close it, and stop()
+        // would wait forever
+        socket.destroy()
       } catch (err) {
         this.log(`handleConnection: error closing socket:`, err)
       }
