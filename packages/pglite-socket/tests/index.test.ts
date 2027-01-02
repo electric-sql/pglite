@@ -11,8 +11,9 @@ import {
 import { PGlite } from '@electric-sql/pglite'
 import { PGLiteSocketHandler, PGLiteSocketServer } from '../src'
 import { Socket, createConnection } from 'net'
-import { existsSync } from 'fs'
-import { unlink } from 'fs/promises'
+import { mkdtemp, rm } from 'fs/promises'
+import { tmpdir } from 'os'
+import { join } from 'path'
 
 // Mock timers for testing timeouts
 beforeAll(() => {
@@ -34,7 +35,10 @@ async function testSocket(
     await fn({ host: '127.0.0.1', port: 5433 })
   })
   describe('unix socket server', async () => {
-    await fn({ path: '/tmp/.s.PGSQL.5432' })
+    // Not `/tmp/.s.PGSQL.5432`, where a local Postgres listens by default
+    const dir = await mkdtemp(join(tmpdir(), 'pglite-socket-'))
+    afterAll(() => rm(dir, { recursive: true }))
+    await fn({ path: join(dir, '.s.PGSQL.5432') })
   })
 }
 
@@ -195,16 +199,6 @@ testSocket(async (connOptions) => {
     beforeEach(async () => {
       // Create a PGlite instance for testing
       db = await PGlite.create()
-      if (connOptions.path) {
-        if (existsSync(connOptions.path)) {
-          try {
-            await unlink(connOptions.path)
-            console.log(`Removed old socket at ${connOptions.path}`)
-          } catch (err) {
-            console.log('')
-          }
-        }
-      }
     })
 
     afterEach(async () => {
