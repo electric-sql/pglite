@@ -574,8 +574,8 @@ await testEsmCjsAndDTC(async (importType) => {
       await db.exec('CREATE TABLE test (id INT PRIMARY KEY)')
       let failedTx: Transaction | undefined
 
-      await expect(
-        db.transaction(async (tx) => {
+      const error = await db
+        .transaction(async (tx) => {
           failedTx = tx
           await tx.query('INSERT INTO test VALUES (1)')
           await expect(
@@ -584,15 +584,13 @@ await testEsmCjsAndDTC(async (importType) => {
             code: '23505',
           })
           return 'not committed'
-        }),
-      ).rejects.toSatisfy((error: unknown) => {
-        expect(error).toBeInstanceOf(TransactionAbortedError)
-        expect(error).toMatchObject({
-          severity: 'ERROR',
-          code: '25P02',
-          query: 'COMMIT',
         })
-        return true
+        .catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(TransactionAbortedError)
+      expect(error).toMatchObject({
+        severity: 'ERROR',
+        code: '25P02',
+        query: 'COMMIT',
       })
 
       expect(failedTx!.closed).toBe(true)
@@ -976,7 +974,9 @@ await testEsmCjsAndDTC(async (importType) => {
         await db.close()
         expect(process.exitCode).toEqual(42)
       } finally {
-        process.exitCode = origExitCode
+        // Bun ignores undefined here, and would then exit with 42
+        process.exitCode =
+          typeof Bun === 'undefined' ? origExitCode : (origExitCode ?? 0)
       }
     })
 
