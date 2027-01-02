@@ -174,6 +174,30 @@ describe('serialize', () => {
     expect(types.serializers[1184](-Infinity)).toEqual('-infinity')
   })
 
+  it('date before year 1 and after year 9999', () => {
+    const at = (year: number) => {
+      const x = new Date(Date.UTC(2000, 2, 15, 12, 30, 0, 5))
+      x.setUTCFullYear(year)
+      return x
+    }
+    expect(types.serializers[1184](at(-43))).toEqual(
+      '0044-03-15T12:30:00.005Z BC',
+    )
+    expect(types.serializers[1184](at(0))).toEqual(
+      '0001-03-15T12:30:00.005Z BC',
+    )
+    expect(types.serializers[1184](at(1))).toEqual('0001-03-15T12:30:00.005Z')
+    expect(types.serializers[1184](at(9999))).toEqual(
+      '9999-03-15T12:30:00.005Z',
+    )
+    expect(types.serializers[1184](at(10000))).toEqual(
+      '10000-03-15T12:30:00.005Z',
+    )
+    expect(types.serializers[1184](8.64e15)).toEqual(
+      '275760-09-13T00:00:00.000Z',
+    )
+  })
+
   it('not date', () => {
     expect(() => types.serializers[1184](true)).toThrow()
   })
