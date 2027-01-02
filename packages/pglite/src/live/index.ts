@@ -822,7 +822,7 @@ async function addNotifyTriggersToTables(
       END;
       $$ LANGUAGE plpgsql;
       CREATE OR REPLACE TRIGGER "_notify_trigger_${table.schema_oid}_${table.table_oid}"
-      AFTER INSERT OR UPDATE OR DELETE ON "${table.schema_name}"."${table.table_name}"
+      AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON "${table.schema_name}"."${table.table_name}"
       FOR EACH STATEMENT EXECUTE FUNCTION "_notify_${table.schema_oid}_${table.table_oid}"();
       `
     })
