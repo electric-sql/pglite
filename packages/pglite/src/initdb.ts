@@ -258,6 +258,9 @@ export async function initdb({
       '--locale=C.UTF-8',
       '--locale-provider=libc',
       '--auth=trust',
+      // initdb always runs on an in-memory filesystem, so syncing every file
+      // would only take time
+      '--no-sync',
       ...(args ?? []),
     ],
     wasmModule,
